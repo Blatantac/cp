@@ -1,0 +1,235 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #05030d;
+  color: #dff6ff;
+  font-family: 'Consolas', 'SF Mono', 'Menlo', 'DejaVu Sans Mono', monospace;
+  user-select: none;
+}
+
+#app canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+}
+
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+#speedo {
+  position: absolute;
+  top: 22px;
+  left: 26px;
+  text-shadow: 0 0 14px rgba(0, 240, 255, 0.75);
+}
+
+#speedRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+#speed {
+  font-size: 62px;
+  font-weight: 800;
+  font-style: italic;
+  line-height: 1;
+  color: #8ff7ff;
+  letter-spacing: -2px;
+}
+
+#speedo .unit {
+  font-size: 14px;
+  letter-spacing: 2px;
+  color: #ff7ac8;
+  text-shadow: 0 0 10px rgba(255, 42, 109, 0.8);
+}
+
+#boostWrap {
+  margin-top: 10px;
+  width: 170px;
+  height: 8px;
+  border: 1px solid rgba(0, 240, 255, 0.5);
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(8, 6, 24, 0.65);
+}
+
+#boostBar {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #00f0ff, #b14cff 60%, #ff2a6d);
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.8);
+  transition: width 0.08s linear;
+}
+
+#boostBar.active {
+  background: linear-gradient(90deg, #fff, #ff2a6d 55%, #ffb000);
+  box-shadow: 0 0 16px rgba(255, 42, 109, 0.95);
+}
+
+#speedo .label {
+  margin-top: 5px;
+  font-size: 10px;
+  letter-spacing: 4px;
+  color: rgba(180, 230, 255, 0.7);
+}
+
+#minimap {
+  position: absolute;
+  top: 20px;
+  right: 22px;
+  width: 160px;
+  height: 160px;
+  filter: drop-shadow(0 0 10px rgba(0, 240, 255, 0.45));
+}
+
+#hint {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  padding: 7px 16px;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  color: rgba(205, 235, 255, 0.72);
+  background: rgba(6, 5, 18, 0.55);
+  border: 1px solid rgba(0, 240, 255, 0.22);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+#hint b {
+  color: #7ff6ff;
+  font-weight: 700;
+}
+
+#menu {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 3, 12, 0.55);
+  backdrop-filter: blur(7px);
+  z-index: 10;
+}
+
+#menu.hidden {
+  display: none;
+}
+
+#menuPanel {
+  width: min(540px, 92vw);
+  padding: 26px 30px 22px;
+  background: rgba(8, 7, 22, 0.93);
+  border: 1px solid rgba(0, 240, 255, 0.45);
+  border-radius: 14px;
+  box-shadow:
+    0 0 44px rgba(255, 42, 109, 0.22),
+    0 0 90px rgba(0, 240, 255, 0.14),
+    inset 0 0 30px rgba(0, 240, 255, 0.05);
+}
+
+#menuPanel h1 {
+  margin: 0;
+  font-size: 32px;
+  font-style: italic;
+  letter-spacing: 4px;
+  color: #8ff7ff;
+  text-shadow: 0 0 18px rgba(0, 240, 255, 0.8);
+}
+
+#menuPanel h1 span {
+  color: #ff5ab8;
+  text-shadow: 0 0 18px rgba(255, 42, 109, 0.85);
+}
+
+#menuPanel .sub {
+  margin: 6px 0 18px;
+  font-size: 12px;
+  letter-spacing: 3px;
+  color: rgba(190, 200, 255, 0.55);
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 9px 12px;
+  margin: 2px 0;
+  border-left: 3px solid transparent;
+  border-radius: 7px;
+  font-size: 15px;
+  color: rgba(215, 235, 255, 0.78);
+  cursor: default;
+}
+
+.row .val {
+  color: #ff7ac8;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.row.off .val {
+  color: rgba(150, 150, 180, 0.6);
+}
+
+.row.selected {
+  background: linear-gradient(90deg, rgba(0, 240, 255, 0.16), rgba(0, 240, 255, 0.02));
+  border-left-color: #00f0ff;
+  color: #fff;
+  text-shadow: 0 0 10px rgba(0, 240, 255, 0.6);
+}
+
+.row.selected .val {
+  text-shadow: 0 0 10px rgba(255, 42, 109, 0.75);
+}
+
+.menuHint {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(0, 240, 255, 0.16);
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-align: center;
+  color: rgba(175, 195, 235, 0.55);
+}
+
+#loading {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #05030d;
+  color: #8ff7ff;
+  font-size: 18px;
+  letter-spacing: 5px;
+  text-shadow: 0 0 16px rgba(0, 240, 255, 0.8);
+  z-index: 20;
+}
+
+#fps {
+  margin-top: 10px;
+  display: inline-block;
+  padding: 3px 9px;
+  font-size: 12px;
+  letter-spacing: 1.5px;
+  color: #8ff7ff;
+  background: rgba(6, 5, 18, 0.6);
+  border: 1px solid rgba(0, 240, 255, 0.3);
+  border-radius: 6px;
+  text-shadow: 0 0 8px rgba(0, 240, 255, 0.7);
+  font-variant-numeric: tabular-nums;
+}

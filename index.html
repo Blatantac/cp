@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NEON DRIFT // ネオ東京</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three.module.min.js",
+          "three/addons/": "./vendor/addons/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="hud">
+      <div id="speedo">
+        <div id="speedRow">
+          <span id="speed">0</span>
+          <span class="unit">km/h</span>
+        </div>
+        <div id="boostWrap"><div id="boostBar"></div></div>
+        <div class="label">BOOST</div>
+        <div id="fps">FPS --</div>
+      </div>
+      <canvas id="minimap" width="320" height="320"></canvas>
+      <div id="hint">
+        <b>WASD</b> drive · <b>Space</b> handbrake · <b>Shift</b> boost · <b>R</b> reset · <b>Tab</b> settings · <b>M</b> mute
+      </div>
+    </div>
+
+    <div id="menu" class="hidden">
+      <div id="menuPanel">
+        <h1>NEON <span>DRIFT</span></h1>
+        <div class="sub">設定 — SETTINGS</div>
+        <div id="rows"></div>
+        <div class="menuHint">↑↓ select · ←→ adjust · Enter toggle · Tab / Esc close</div>
+      </div>
+    </div>
+
+    <div id="loading">LOADING ネオ東京…</div>
+
+    <script>
+      window.addEventListener('error', (e) => {
+        let el = document.getElementById('loading');
+        if (!el) {
+          el = document.createElement('div');
+          el.id = 'errbox';
+          el.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99;background:#300;color:#fbb;font:13px monospace;padding:10px;white-space:pre-wrap;';
+          document.body.appendChild(el);
+        }
+        el.style.whiteSpace = 'pre-wrap';
+        el.style.fontSize = '13px';
+        el.style.padding = '24px';
+        el.textContent = 'ERROR: ' + (e.message || e.error) + ' @ ' + (e.filename || '') + ':' + (e.lineno || '');
+      });
+    </script>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
