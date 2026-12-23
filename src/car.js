@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { TILE, BLOCK_HALF, neonMat } from './city.js';
 import { glowTexture } from './textures.js';
+import { pbr } from './materials.js';
+import { mergeStaticChildren } from './merge-utils.js';
+import { headlightBeamMaterial, getHeadlightBeamGeometry } from './shaders/lightcone.js';
 
 const geoBox = new THREE.BoxGeometry(1, 1, 1);
 const geoTire = new THREE.CylinderGeometry(0.37, 0.37, 0.3, 18);
@@ -72,15 +75,19 @@ export class PlayerCar {
     this.group.add(this.body);
     scene.add(this.group);
 
+    const metal = pbr.metal;
     const paint = new THREE.MeshPhysicalMaterial({
-      color: 0x17304c,
-      metalness: 0.75,
-      roughness: 0.32,
+      color: 0x3f7fd0,
+      normalMap: metal ? metal.nor : null,
+      roughnessMap: metal ? metal.rough : null,
+      metalness: 0.8,
+      roughness: 0.38,
       clearcoat: 1.0,
       clearcoatRoughness: 0.12,
-      envMapIntensity: 1.6,
+      envMapIntensity: 1.8,
     });
-    const darkTrim = new THREE.MeshStandardMaterial({
+    if (metal && metal.nor) paint.normalScale.set(0.3, 0.3);
+    const darkTrim = pbr.darkMetal || new THREE.MeshStandardMaterial({
       color: 0x070a12,
       metalness: 0.8,
       roughness: 0.35,
@@ -165,11 +172,20 @@ export class PlayerCar {
     this.underglowLight.position.set(0, 0.35, 0);
     this.group.add(this.underglowLight);
 
-    const headlight = new THREE.SpotLight(0xcfe8ff, 190, 55, 0.55, 0.55, 1.3);
+    const headlight = new THREE.SpotLight(0xd6ecff, 150, 50, 0.52, 0.62, 1.35);
     headlight.position.set(0, 0.72, 2.0);
     headlight.target.position.set(0, 0.1, 16);
     this.group.add(headlight);
     this.group.add(headlight.target);
+    const beamMat = headlightBeamMaterial();
+    for (const sx of [-0.55, 0.55]) {
+      const beam = new THREE.Mesh(getHeadlightBeamGeometry(), beamMat);
+      beam.position.set(sx, 0.64, 2.02);
+      beam.rotation.x = 0.035;
+      beam.renderOrder = 3;
+      beam.frustumCulled = false;
+      this.group.add(beam);
+    }
 
     // subtle colored brake light
     this.tailLight = new THREE.PointLight(0xff1648, 3, 5, 2);
@@ -196,6 +212,12 @@ export class PlayerCar {
       this.wheels.push(w);
       if (front) this.frontPivots.push(pivot);
     }
+
+    this.carGeos = [];
+    mergeStaticChildren(this.body, this.carGeos);
+    this.body.traverse((o) => {
+      if (o.isMesh && o.material && (o.material.isMeshStandardMaterial || o.material.isMeshPhysicalMaterial)) o.castShadow = true;
+    });
 
     this.pos = new THREE.Vector3(0, 0, 0);
     this.yaw = 0;

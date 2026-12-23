@@ -1,6 +1,6 @@
 import { TILE, ROAD_HALF } from './city.js';
 
-const STORAGE_KEY = 'neon-drift-settings-v3';
+const STORAGE_KEY = 'neon-drift-settings-v4';
 
 export const DEFAULT_SETTINGS = {
   bloomOn: true,
@@ -12,6 +12,8 @@ export const DEFAULT_SETTINGS = {
   musicOn: true,
   music: 0.45,
   sfx: 0.6,
+  grain: 0.35,
+  aberration: 0.3,
 };
 
 export function loadSettings() {
@@ -50,6 +52,8 @@ const ROWS = [
   { key: 'musicOn', label: 'Synthwave radio', type: 'bool' },
   { key: 'music', label: 'Music volume', type: 'range', min: 0, max: 1, step: 0.05, fmt: pct },
   { key: 'sfx', label: 'Engine volume', type: 'range', min: 0, max: 1, step: 0.05, fmt: pct },
+  { key: 'grain', label: 'Film grain', type: 'range', min: 0, max: 1, step: 0.05, fmt: pct },
+  { key: 'aberration', label: 'Chromatic aberration', type: 'range', min: 0, max: 1, step: 0.05, fmt: pct },
 ];
 
 export class SettingsMenu {
@@ -97,9 +101,33 @@ export class SettingsMenu {
   }
 
   toggle(force) {
-    this.isOpen = force !== undefined ? force : !this.isOpen;
-    this.el.classList.toggle('hidden', !this.isOpen);
-    if (this.isOpen) this.refresh();
+    const next = force !== undefined ? force : !this.isOpen;
+    if (next === this.isOpen) return;
+    this.isOpen = next;
+    const panel = this.el.firstElementChild;
+    const gsap = window.gsap;
+    if (this.isOpen) {
+      this.el.classList.remove('hidden');
+      this.refresh();
+      if (gsap && panel) {
+        gsap.killTweensOf(panel);
+        gsap.fromTo(panel, { opacity: 0, y: 26, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.32, ease: 'power3.out' });
+      }
+    } else if (gsap && panel) {
+      gsap.killTweensOf(panel);
+      gsap.to(panel, {
+        opacity: 0,
+        y: 14,
+        scale: 0.97,
+        duration: 0.18,
+        ease: 'power2.in',
+        onComplete: () => {
+          if (!this.isOpen) this.el.classList.add('hidden');
+        },
+      });
+    } else {
+      this.el.classList.add('hidden');
+    }
   }
 
   adjust(row, dir) {
@@ -220,12 +248,34 @@ export class HUD {
     this.boostEl = document.getElementById('boostBar');
     this.canvas = document.getElementById('minimap');
     this.ctx = this.canvas.getContext('2d');
+    this.mapTimer = -1;
+    this.hudTimer = -1;
+    this.lastSpeed = -1;
+    this.lastBoost = -1;
+    this.lastActive = null;
   }
 
-  update(car, city, traffic) {
-    this.speedEl.textContent = String(Math.round(car.speedKmh));
-    this.boostEl.style.width = `${Math.round(car.boost * 100)}%`;
-    this.boostEl.classList.toggle('active', car.boosting);
-    drawMinimap(this.ctx, car, city.markers(), traffic);
+  update(car, city, traffic, time = 0) {
+    if (time - this.hudTimer >= 0.05) {
+      this.hudTimer = time;
+      const sp = Math.round(car.speedKmh);
+      if (sp !== this.lastSpeed) {
+        this.lastSpeed = sp;
+        this.speedEl.textContent = String(sp);
+      }
+      const bp = Math.round(car.boost * 100);
+      if (bp !== this.lastBoost) {
+        this.lastBoost = bp;
+        this.boostEl.style.width = `${bp}%`;
+      }
+      if (car.boosting !== this.lastActive) {
+        this.lastActive = car.boosting;
+        this.boostEl.classList.toggle('active', car.boosting);
+      }
+    }
+    if (time - this.mapTimer >= 0.08) {
+      this.mapTimer = time;
+      drawMinimap(this.ctx, car, city.markers(), traffic);
+    }
   }
 }

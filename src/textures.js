@@ -37,14 +37,16 @@ function rngFrom(seed) {
 
 function canvasTex(key, w, h, draw, opts = {}) {
   if (cache.has(key)) return cache.get(key);
+  const scale = opts.scale || 1;
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
+  c.width = Math.round(w * scale);
+  c.height = Math.round(h * scale);
   const ctx = c.getContext('2d');
+  if (scale !== 1) ctx.scale(scale, scale);
   draw(ctx, w, h);
   const t = new THREE.CanvasTexture(c);
   if (opts.srgb !== false) t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   if (opts.repeat) {
     t.wrapS = THREE.RepeatWrapping;
     t.wrapT = THREE.RepeatWrapping;
@@ -63,7 +65,7 @@ export function glowTexture() {
     g.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-  });
+  }, { scale: 2 });
 }
 
 export function streakTexture() {
@@ -153,8 +155,11 @@ export function billboardTexture(index) {
       { a: '#050b30', b: '#ff7a18', c: '#ffe066', kanji: 'ネオ東京', sub: 'NEO TOKYO 2099', neon: '#ff9633' },
       { a: '#04202a', b: '#00d8ff', c: '#aaffee', kanji: 'サイバーソーダ', sub: 'CYBER SODA', neon: '#5ff2ff' },
       { a: '#1a0430', b: '#8a2bff', c: '#39ff88', kanji: '未来通信', sub: 'FUTURE LINK', neon: '#b46bff' },
+      { a: '#2a0410', b: '#ff2a4d', c: '#ffd23f', kanji: '機動警察', sub: 'MECHA DIVISION', neon: '#ff5a5a' },
+      { a: '#041a24', b: '#00ffc8', c: '#ff2ad0', kanji: '夜光ホテル', sub: 'NOCTURNE HOTEL', neon: '#ff4fd8' },
     ];
     const t = themes[index % themes.length];
+    const mi = index % themes.length;
 
     const g = ctx.createLinearGradient(0, 0, 0, h);
     g.addColorStop(0, t.a);
@@ -162,7 +167,7 @@ export function billboardTexture(index) {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
 
-    if (index % 4 === 0) {
+    if (mi === 0) {
       ctx.fillStyle = 'rgba(255,255,255,0.05)';
       for (let y = 0; y < h; y += 8) ctx.fillRect(0, y, w, 2);
       ctx.fillStyle = '#170a33';
@@ -199,7 +204,7 @@ export function billboardTexture(index) {
         ctx.arc(w / 2 + sx - 7, 288, 7, 0, Math.PI * 2);
         ctx.fill();
       }
-    } else if (index % 4 === 1) {
+    } else if (mi === 1) {
       ctx.fillStyle = t.b;
       ctx.beginPath();
       ctx.arc(w / 2, 330, 150, 0, Math.PI * 2);
@@ -227,7 +232,7 @@ export function billboardTexture(index) {
         ctx.stroke();
       }
       ctx.shadowBlur = 0;
-    } else if (index % 4 === 2) {
+    } else if (mi === 2) {
       const g2 = ctx.createLinearGradient(0, 0, w, 0);
       g2.addColorStop(0, '#00d8ff');
       g2.addColorStop(1, '#0070ff');
@@ -255,7 +260,7 @@ export function billboardTexture(index) {
       ctx.beginPath();
       ctx.arc(w / 2, 130, 52, 0, Math.PI * 2);
       ctx.fill();
-    } else {
+    } else if (mi === 3) {
       ctx.strokeStyle = t.neon;
       ctx.shadowColor = t.neon;
       ctx.shadowBlur = 22;
@@ -273,6 +278,64 @@ export function billboardTexture(index) {
       ctx.lineTo(w / 2, 420);
       ctx.lineTo(w / 2 - 62, 330);
       ctx.closePath();
+      ctx.fill();
+    } else if (mi === 4) {
+      ctx.fillStyle = '#12040a';
+      ctx.beginPath();
+      ctx.moveTo(w / 2 - 130, 190);
+      ctx.lineTo(w / 2 - 90, 250);
+      ctx.lineTo(w / 2 - 140, 250);
+      ctx.lineTo(w / 2 - 110, 460);
+      ctx.lineTo(w / 2 - 50, 460);
+      ctx.lineTo(w / 2 - 80, 300);
+      ctx.lineTo(w / 2 + 80, 300);
+      ctx.lineTo(w / 2 + 50, 460);
+      ctx.lineTo(w / 2 + 110, 460);
+      ctx.lineTo(w / 2 + 140, 250);
+      ctx.lineTo(w / 2 + 90, 250);
+      ctx.lineTo(w / 2 + 130, 190);
+      ctx.lineTo(w / 2 + 60, 220);
+      ctx.lineTo(w / 2, 260);
+      ctx.lineTo(w / 2 - 60, 220);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffd23f';
+      ctx.shadowColor = '#ffd23f';
+      ctx.shadowBlur = 18;
+      ctx.fillRect(w / 2 - 86, 318, 62, 18);
+      ctx.fillRect(w / 2 + 24, 318, 62, 18);
+      ctx.fillStyle = '#ff2a4d';
+      ctx.fillRect(w / 2 - 26, 388, 52, 58);
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255,90,90,0.5)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 5; i++) {
+        ctx.strokeRect(w / 2 - 120 + i * 10, 200 + i * 60, 240 - i * 20, 40);
+      }
+    } else {
+      const grd = ctx.createLinearGradient(0, 200, 0, 480);
+      grd.addColorStop(0, 'rgba(0,255,200,0.15)');
+      grd.addColorStop(1, 'rgba(255,42,208,0.35)');
+      ctx.fillStyle = grd;
+      ctx.fillRect(0, 200, w, 330);
+      for (let i = 0; i < 9; i++) {
+        const bx = 50 + i * 52 + (i % 3) * 8;
+        const bh = 90 + ((i * 73) % 160);
+        ctx.fillStyle = i % 2 ? '#06141c' : '#0b0a20';
+        ctx.fillRect(bx, 470 - bh, 40, bh);
+        ctx.fillStyle = i % 3 === 0 ? t.c : t.neon;
+        ctx.globalAlpha = 0.75;
+        for (let k = 0; k < 6; k++) ctx.fillRect(bx + 6, 480 - bh + k * (bh / 7), 28, 4);
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = t.c;
+      ctx.beginPath();
+      ctx.arc(w / 2, 190, 76, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#041018';
+      ctx.beginPath();
+      ctx.ellipse(w / 2 - 26, 184, 12, 22, 0, 0, Math.PI * 2);
+      ctx.ellipse(w / 2 + 26, 184, 12, 22, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -295,7 +358,7 @@ export function billboardTexture(index) {
     ctx.font = `700 24px "Consolas",monospace`;
     ctx.fillStyle = 'rgba(255,255,255,0.7)';
     ctx.fillText('24H // 新宿', w / 2, 610);
-  });
+  }, { scale: 2 });
 }
 
 export function windowsTexture(variant) {
@@ -333,7 +396,7 @@ export function windowsTexture(variant) {
       }
     }
     ctx.globalAlpha = 1;
-  }, { repeat: [1, 1] });
+  }, { repeat: [1, 1], scale: 2 });
 }
 
 export function bandTexture(variant) {
@@ -366,7 +429,7 @@ export function bandTexture(variant) {
       }
     }
     ctx.globalAlpha = 1;
-  }, { repeat: [1, 1] });
+  }, { repeat: [1, 1], scale: 2 });
 }
 
 export function finTexture(variant) {
@@ -394,7 +457,7 @@ export function finTexture(variant) {
       }
     }
     ctx.globalAlpha = 1;
-  }, { repeat: [1, 1] });
+  }, { repeat: [1, 1], scale: 2 });
 }
 
 export function vendingTexture(theme) {
@@ -427,7 +490,7 @@ export function vendingTexture(theme) {
     ctx.beginPath();
     ctx.arc(w - 26, 209, 4, 0, Math.PI * 2);
     ctx.fill();
-  });
+  }, { scale: 2 });
 }
 
 export function asphaltColorTexture() {
@@ -524,7 +587,7 @@ export function storefrontTexture(color) {
     ctx.fillRect(0, h - 20, w, 20);
     ctx.fillStyle = 'rgba(255,255,255,0.1)';
     ctx.fillRect(0, 0, w, 4);
-  });
+  }, { scale: 2 });
 }
 
 export function gradientWashTexture(colorA, colorB) {
@@ -552,4 +615,244 @@ export function gradientWashTexture(colorA, colorB) {
     }
     ctx.putImageData(img, 0, 0);
   });
+}
+
+
+export function holoTreeTexture() {
+  return canvasTex('holoTree', 512, 512, (ctx, w, h) => {
+    const rng = rngFrom(20260214);
+    ctx.fillStyle = '#020608';
+    ctx.fillRect(0, 0, w, h);
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    const leaves = 46;
+    for (let i = 0; i < leaves; i++) {
+      const ang = (i / leaves) * Math.PI * 2 + rng() * 0.4;
+      const rad = 40 + rng() * 170;
+      const lx = Math.cos(ang) * rad;
+      const ly = Math.sin(ang) * rad;
+      const len = 26 + rng() * 46;
+      const wd = 10 + rng() * 16;
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.rotate(ang + 0.6 + rng() * 0.5);
+      const g = ctx.createLinearGradient(-len, 0, len, 0);
+      const alpha = 0.35 + rng() * 0.6;
+      g.addColorStop(0, `rgba(120,255,235,${alpha})`);
+      g.addColorStop(0.55, `rgba(255,255,255,${alpha})`);
+      g.addColorStop(1, `rgba(255,120,220,${alpha * 0.8})`);
+      ctx.fillStyle = g;
+      ctx.shadowColor = '#8ffcff';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.moveTo(-len, 0);
+      ctx.quadraticCurveTo(0, -wd, len, 0);
+      ctx.quadraticCurveTo(0, wd, -len, 0);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-len, 0);
+      ctx.lineTo(len, 0);
+      ctx.stroke();
+      for (let k = -2; k <= 2; k++) {
+        ctx.beginPath();
+        ctx.moveTo((k * len) / 3, 0);
+        ctx.lineTo((k * len) / 3 + 6, -wd * 0.55);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // circuit traces
+    ctx.strokeStyle = 'rgba(140,255,255,0.5)';
+    ctx.lineWidth = 1.6;
+    ctx.shadowColor = '#6ff';
+    ctx.shadowBlur = 8;
+    for (let i = 0; i < 26; i++) {
+      let x = (rng() - 0.5) * 400;
+      let y = (rng() - 0.5) * 400;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let seg = 0; seg < 4; seg++) {
+        if (rng() < 0.5) x += (rng() - 0.5) * 90;
+        else y += (rng() - 0.5) * 90;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.beginPath();
+      ctx.arc(x, y, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    for (let y = 0; y < h; y += 8) ctx.fillRect(0, y, w, 2);
+  }, { scale: 2 });
+}
+
+
+export function shopInteriorTexture(variant) {
+  const themes = [
+    { bg1: '#2a1206', bg2: '#120603', accent: '#ff7a2a', neon: '#ffd23f', glow: '#ffb04a', word: 'らーめん' },
+    { bg1: '#06222a', bg2: '#03101a', accent: '#26e6ff', neon: '#9ffcff', glow: '#7fe8ff', word: '寿司' },
+    { bg1: '#2a1a04', bg2: '#140a02', accent: '#ffb000', neon: '#ffe066', glow: '#ffc85a', word: 'たこ焼' },
+    { bg1: '#2a0612', bg2: '#14030a', accent: '#ff2a6d', neon: '#ff7ab8', glow: '#ff6a9a', word: '居酒屋' },
+    { bg1: '#12062a', bg2: '#080314', accent: '#9a6bff', neon: '#00f0ff', glow: '#b48aff', word: '電脳' },
+    { bg1: '#04241a', bg2: '#02120c', accent: '#39ff88', neon: '#9fffc8', glow: '#7affb8', word: 'コンビニ' },
+  ];
+  const t = themes[variant % themes.length];
+  return canvasTex(`interior:${variant}`, 512, 256, (ctx, w, h) => {
+    const rng = rngFrom(7000 + variant * 97);
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, t.bg1);
+    g.addColorStop(0.65, t.bg2);
+    g.addColorStop(1, '#050308');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    // back wall panels
+    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+    ctx.lineWidth = 2;
+    for (let x = 40; x < w; x += 64) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, 190);
+      ctx.stroke();
+    }
+    for (let y = 50; y < 190; y += 44) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+
+    // neon top strip
+    ctx.fillStyle = t.accent;
+    ctx.shadowColor = t.accent;
+    ctx.shadowBlur = 18;
+    ctx.fillRect(0, 4, w, 5);
+    ctx.shadowBlur = 0;
+
+    // hanging menu boards
+    for (let k = 0; k < 4; k++) {
+      const mx = 34 + k * 68;
+      const mh = 30 + rng() * 14;
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(mx, 16, 52, mh);
+      ctx.strokeStyle = t.neon;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(mx, 16, 52, mh);
+      ctx.fillStyle = t.neon;
+      for (let r = 0; r < 3; r++) ctx.fillRect(mx + 6, 22 + r * 8, 24 + rng() * 16, 2.5);
+      ctx.fillRect(mx + 26, 10, 2, 8);
+    }
+
+    // shelf rows with products
+    const palettes = ['#ff4d5a', '#ffd23f', '#39ff88', '#4da6ff', '#ff8ad8', '#ff9633', '#9a6bff', '#f4f4ff'];
+    for (let row = 0; row < 2; row++) {
+      const sy = 84 + row * 50;
+      ctx.fillStyle = '#0d0b12';
+      ctx.fillRect(14, sy + 26, w - 28, 6);
+      for (let x = 20; x < w - 26; ) {
+        const kind = rng();
+        const cw = 8 + rng() * 9;
+        const ch = 14 + rng() * 12;
+        const col = palettes[Math.floor(rng() * palettes.length)];
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.85;
+        if (kind < 0.4) {
+          roundRect(ctx, x, sy + 26 - ch, cw, ch, 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.5)';
+          ctx.fillRect(x + 2, sy + 26 - ch + 2, 2, ch - 4);
+        } else if (kind < 0.75) {
+          ctx.fillRect(x, sy + 26 - ch, cw + 2, ch);
+          ctx.fillStyle = 'rgba(0,0,0,0.35)';
+          ctx.fillRect(x + 1, sy + 26 - ch * 0.55, cw, 2.5);
+        } else {
+          ctx.beginPath();
+          ctx.arc(x + cw / 2, sy + 26 - ch / 2, Math.min(cw, ch) / 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        x += cw + 3 + rng() * 4;
+      }
+    }
+
+    // hanging lamps
+    for (let k = 0; k < 3; k++) {
+      const lx = 120 + k * 140 + rng() * 20;
+      const ly = 34 + rng() * 8;
+      ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(lx, 12);
+      ctx.lineTo(lx, ly);
+      ctx.stroke();
+      const rg = ctx.createRadialGradient(lx, ly, 2, lx, ly, 34);
+      rg.addColorStop(0, t.glow);
+      rg.addColorStop(0.35, t.glow + '88');
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(lx - 36, ly - 36, 72, 72);
+      ctx.fillStyle = '#fff7e0';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // kitchen equipment silhouettes
+    ctx.fillStyle = '#08070c';
+    ctx.fillRect(30, 168, 90, 34);
+    ctx.fillRect(392, 164, 86, 38);
+    ctx.fillStyle = t.accent;
+    ctx.globalAlpha = 0.5;
+    ctx.fillRect(38, 176, 74, 4);
+    ctx.fillRect(400, 172, 70, 4);
+    ctx.globalAlpha = 1;
+    // steam curls
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 2;
+    for (let k = 0; k < 3; k++) {
+      ctx.beginPath();
+      const sx = 52 + k * 18;
+      ctx.moveTo(sx, 166);
+      ctx.bezierCurveTo(sx - 8, 148, sx + 8, 136, sx, 118);
+      ctx.stroke();
+    }
+    // counter front edge
+    const cg = ctx.createLinearGradient(0, 186, 0, h);
+    cg.addColorStop(0, '#191420');
+    cg.addColorStop(1, '#07060b');
+    ctx.fillStyle = cg;
+    ctx.fillRect(0, 186, w, h - 186);
+    ctx.fillStyle = t.accent;
+    ctx.shadowColor = t.accent;
+    ctx.shadowBlur = 12;
+    ctx.fillRect(0, 190, w, 3);
+    ctx.shadowBlur = 0;
+    // bowls / cups on counter
+    for (let k = 0; k < 7; k++) {
+      const bx = 26 + k * 70 + rng() * 20;
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.beginPath();
+      ctx.ellipse(bx, 204, 14, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = t.neon;
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(bx - 12, 198, 24, 2);
+      ctx.globalAlpha = 1;
+    }
+    // kanji label
+    ctx.font = `900 26px ${JP_FONT}`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.shadowColor = t.neon;
+    ctx.shadowBlur = 12;
+    ctx.fillText(t.word, w - 18, 10);
+    ctx.shadowBlur = 0;
+  }, { scale: 2 });
 }

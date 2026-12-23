@@ -10,12 +10,20 @@ import {
   streakTexture,
   storefrontTexture,
   gradientWashTexture,
+  holoTreeTexture,
+  shopInteriorTexture,
 } from './textures.js';
+import { pbr } from './materials.js';
+import { waterMaterial } from './shaders/water.js';
+import { lightConeMaterial, getConeGeometry } from './shaders/lightcone.js';
+import { mergeStaticChildren } from './merge-utils.js';
+import { getSignAtlas } from './shaders/signAtlas.js';
+import { roofBeamMaterial, uplightMaterial, spillMaterial, getRoofBeamGeometry, getUplightGeometry, getSpillGeometry } from './shaders/buildingbeams.js';
 
 export const TILE = 60;
 export const ROAD_HALF = 7;
 export const BLOCK_HALF = 23;
-export const DETAIL_RADIUS = 5;
+export const DETAIL_RADIUS = 4;
 export const STREAM_RADIUS = 7;
 export const ROUNDABOUT_RING = 13.5;
 export const ROUNDABOUT_DRIVE = 9.8;
@@ -45,7 +53,7 @@ const SIGN_WORDS = [
   '焼肉', 'ゲーム', 'ホテル', '薬', 'アニメ', '東京', 'ネオン', 'サイバー', '酒場', '電気', '回転寿司', '深夜食堂',
   '麻雀', '質屋', '喫茶', 'ラーメン', '寿司', '居酒屋', '電脳', 'サイバー', '新宿', '渋谷', 'アキバ', '夜',
 ];
-const STOREFRONT_PALETTE = [0xffd9a0, 0x9fe8ff, 0xffb0d8, 0xd8ffd0, 0xffe6b0];
+const STOREFRONT_PALETTE = [0x5fe8ff, 0xff5ab8, 0xffc45a, 0x9a6bff, 0x5affc0];
 const WASH_PAIRS = [
   [0x00f0ff, 0xff2a6d],
   [0xff2a6d, 0xffb000],
@@ -83,6 +91,7 @@ const geoCone = new THREE.ConeGeometry(1, 1, 8);
 const geoRound = new THREE.CylinderGeometry(0.5, 0.5, 1, 16);
 const geoHex = new THREE.CylinderGeometry(0.5, 0.5, 1, 6);
 const geoOct = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
+const geoIcosa = new THREE.IcosahedronGeometry(1, 1);
 const geoBand = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true);
 
 const matCache = new Map();
@@ -157,20 +166,114 @@ function neonBandMat(color, boost = 1.8) {
   );
 }
 
+function interiorMat(variant) {
+  return mat('interior:' + variant, () =>
+    new THREE.MeshBasicMaterial({
+      map: shopInteriorTexture(variant),
+      color: new THREE.Color(0.56, 0.56, 0.56),
+      fog: true,
+    })
+  );
+}
+function matAwning(color) {
+  return mat('awning:' + color, () => {
+    if (pbr.fabric) {
+      return new THREE.MeshStandardMaterial({
+        color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.2),
+        map: pbr.fabric.diff,
+        normalMap: pbr.fabric.nor,
+        roughnessMap: pbr.fabric.rough,
+        roughness: 0.82,
+        metalness: 0.06,
+        emissive: new THREE.Color(color),
+        emissiveIntensity: 0.2,
+        side: THREE.DoubleSide,
+      });
+    }
+    return new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide });
+  });
+}
+
 const matSidewalk = () =>
-  mat('sidewalk', () => new THREE.MeshStandardMaterial({ color: 0x151824, roughness: 0.78, metalness: 0.2, envMapIntensity: 0.6 }));
+  mat('sidewalk', () => pbr.pavement || new THREE.MeshStandardMaterial({ color: 0x151824, roughness: 0.78, metalness: 0.2, envMapIntensity: 0.6 }));
 const matPark = () =>
-  mat('park', () => new THREE.MeshStandardMaterial({ color: 0x08170f, roughness: 0.85, metalness: 0.05 }));
+  mat('park', () =>
+    pbr.panelA
+      ? new THREE.MeshStandardMaterial({
+          color: new THREE.Color(0x2c5c54),
+          map: pbr.panelA.diff,
+          normalMap: pbr.panelA.nor,
+          roughnessMap: pbr.panelA.rough,
+          aoMap: pbr.panelA.ao,
+          roughness: 0.72,
+          metalness: 0.55,
+          envMapIntensity: 1.15,
+        })
+      : new THREE.MeshStandardMaterial({ color: 0x08170f, roughness: 0.85, metalness: 0.05 })
+  );
 const matDark = () =>
-  mat('dark', () => new THREE.MeshStandardMaterial({ color: 0x0a0d15, roughness: 0.45, metalness: 0.75, envMapIntensity: 0.8 }));
+  mat('dark', () => pbr.darkMetal || new THREE.MeshStandardMaterial({ color: 0x0a0d15, roughness: 0.45, metalness: 0.75, envMapIntensity: 0.8 }));
 const matWood = () =>
-  mat('wood', () => new THREE.MeshStandardMaterial({ color: 0x4d2a17, roughness: 0.75, metalness: 0.08 }));
+  mat('wood', () =>
+    pbr.metalPlain
+      ? new THREE.MeshStandardMaterial({
+          color: new THREE.Color(0xc08a58),
+          map: pbr.metalPlain.diff,
+          normalMap: pbr.metalPlain.nor,
+          roughnessMap: pbr.metalPlain.rough,
+          metalnessMap: pbr.metalPlain.metal || null,
+          roughness: 0.6,
+          metalness: 0.78,
+          envMapIntensity: 1.45,
+        })
+      : new THREE.MeshStandardMaterial({ color: 0x4d2a17, roughness: 0.75, metalness: 0.08 })
+  );
 const matRoof = () =>
-  mat('roof', () => new THREE.MeshStandardMaterial({ color: 0x2a1310, roughness: 0.65, metalness: 0.25 }));
+  mat('roof', () =>
+    pbr.metal
+      ? new THREE.MeshStandardMaterial({
+          color: new THREE.Color(0x3d4658),
+          map: pbr.metal.diff,
+          normalMap: pbr.metal.nor,
+          roughnessMap: pbr.metal.rough,
+          metalnessMap: pbr.metal.metal || null,
+          roughness: 0.55,
+          metalness: 0.9,
+          envMapIntensity: 1.7,
+        })
+      : new THREE.MeshStandardMaterial({ color: 0x2a1310, roughness: 0.65, metalness: 0.25 })
+  );
 const matShopBody = () =>
-  mat('shopbody', () => new THREE.MeshStandardMaterial({ color: 0x121a26, roughness: 0.42, metalness: 0.55, envMapIntensity: 0.9 }));
+  mat('shopbody', () =>
+    pbr.panelA
+      ? new THREE.MeshStandardMaterial({
+          color: new THREE.Color(0x9aa6c8),
+          map: pbr.panelA.diff,
+          normalMap: pbr.panelA.nor,
+          roughnessMap: pbr.panelA.rough,
+          aoMap: pbr.panelA.ao,
+          roughness: 0.62,
+          metalness: 0.72,
+          envMapIntensity: 1.55,
+        })
+      : new THREE.MeshStandardMaterial({ color: 0x121a26, roughness: 0.42, metalness: 0.55, envMapIntensity: 0.9 })
+  );
 const matNoren = () =>
-  mat('noren', () => new THREE.MeshStandardMaterial({ color: 0x1b2350, roughness: 0.9, side: THREE.DoubleSide }));
+  mat('noren', () =>
+    pbr.fabric
+      ? new THREE.MeshStandardMaterial({
+          color: new THREE.Color(0x2f4aa0),
+          map: pbr.fabric.diff,
+          normalMap: pbr.fabric.nor,
+          roughnessMap: pbr.fabric.rough,
+          emissive: new THREE.Color(0x143270),
+          emissiveIntensity: 0.35,
+          roughness: 0.9,
+          metalness: 0.05,
+          side: THREE.DoubleSide,
+        })
+      : new THREE.MeshStandardMaterial({ color: 0x1b2350, roughness: 0.9, side: THREE.DoubleSide })
+  );
 const matRice = () =>
   mat('rice', () => new THREE.MeshStandardMaterial({ color: 0xf2f2e8, emissive: 0x888878, emissiveIntensity: 0.4, roughness: 0.5 }));
 const matSalmon = () =>
@@ -178,9 +281,57 @@ const matSalmon = () =>
 const matTuna = () =>
   mat('tuna', () => new THREE.MeshStandardMaterial({ color: 0xc2283a, emissive: 0x8a1020, emissiveIntensity: 0.5, roughness: 0.5 }));
 const matTorii = () =>
-  mat('torii', () => new THREE.MeshStandardMaterial({ color: 0xd82f2a, emissive: 0xff2a1a, emissiveIntensity: 0.55, roughness: 0.5, metalness: 0.2 }));
+  mat('torii', () => {
+    const surf = pbr.metalPlain || pbr.metal;
+    if (surf) {
+      return new THREE.MeshStandardMaterial({
+        color: new THREE.Color(0xff5a45),
+        map: surf.diff,
+        normalMap: surf.nor,
+        roughnessMap: surf.rough,
+        metalnessMap: surf.metal || null,
+        emissive: 0xff2a1a,
+        emissiveIntensity: 0.36,
+        roughness: 0.42,
+        metalness: 0.9,
+        envMapIntensity: 1.7,
+      });
+    }
+    return new THREE.MeshStandardMaterial({ color: 0xd82f2a, emissive: 0xff2a1a, emissiveIntensity: 0.55, roughness: 0.5, metalness: 0.2 });
+  });
 const matTreeTrunk = () =>
-  mat('tree', () => new THREE.MeshStandardMaterial({ color: 0x1a1420, roughness: 0.8, metalness: 0.1 }));
+  mat('tree', () =>
+    pbr.metal
+      ? new THREE.MeshStandardMaterial({
+          color: new THREE.Color(0x3d4d60),
+          map: pbr.metal.diff,
+          normalMap: pbr.metal.nor,
+          roughnessMap: pbr.metal.rough,
+          metalnessMap: pbr.metal.metal || null,
+          roughness: 0.5,
+          metalness: 0.92,
+          envMapIntensity: 1.8,
+        })
+      : new THREE.MeshStandardMaterial({ color: 0x1a1420, roughness: 0.8, metalness: 0.1 })
+  );
+function holoTreeMat(color) {
+  return mat('holotree:' + color, () => {
+    const tex = holoTreeTexture();
+    const c = new THREE.Color(color);
+    return new THREE.MeshStandardMaterial({
+      map: tex,
+      emissiveMap: tex,
+      color: c.clone().multiplyScalar(0.6),
+      emissive: c,
+      emissiveIntensity: 1.75,
+      roughness: 0.32,
+      metalness: 0.45,
+      transparent: true,
+      opacity: 0.97,
+      envMapIntensity: 1.35,
+    });
+  });
+}
 const matSignalOff = () =>
   mat('sigoff', () => new THREE.MeshBasicMaterial({ color: 0x1a1016 }));
 const matSignalRed = () => neonMat(0xff2040, 2.8);
@@ -191,42 +342,110 @@ const matDash = () =>
   mat('dash', () => new THREE.MeshBasicMaterial({ color: new THREE.Color(0.85, 0.78, 0.5), fog: true }));
 const matCross = () =>
   mat('cross', () => new THREE.MeshBasicMaterial({ color: new THREE.Color(0.82, 0.86, 0.92), fog: true }));
-const matWater = () =>
-  mat('water', () => new THREE.MeshStandardMaterial({ color: 0x05182e, metalness: 0.96, roughness: 0.06, envMapIntensity: 2.1 }));
+const matWater = () => waterMaterial;
 const matCrate = (c) =>
-  mat('crate:' + c, () => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, metalness: 0.2 }));
+  mat('crate:' + c, () => {
+    const surf = pbr.metalBlue || pbr.metal;
+    if (surf) {
+      return new THREE.MeshStandardMaterial({
+        color: new THREE.Color(c).lerp(new THREE.Color(0xffffff), 0.3),
+        map: surf.diff,
+        normalMap: surf.nor,
+        roughnessMap: surf.rough,
+        roughness: 0.52,
+        metalness: 0.82,
+        envMapIntensity: 1.55,
+      });
+    }
+    return new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, metalness: 0.2 });
+  });
 
 const BUILDING_TINTS = [
-  0x0c1120, 0x140c22, 0x081a1c, 0x1a1020, 0x0a1626, 0x101428, 0x1a1222, 0x0b1a16,
-  0x12162a, 0x1c1226, 0x0a1c22, 0x181420, 0x0e1026, 0x22141e, 0x0c1a26, 0x141a1c,
+  0x7fa6d8, 0x9a7fd8, 0x62b8c0, 0xc87aa8, 0x7288d0, 0x9d78cc, 0xc87a8e, 0x66bca8,
+  0x8f9fd8, 0x8a70c8, 0x6aa8c8, 0xb884a8, 0x7f9ad8, 0xb87a9f, 0x6cb2b4, 0x9892c8,
 ];
+export const BUILDING_MATS = [];
+
+function surfaceFor(v) {
+  if (v % 3 === 0 && pbr.panelA) return pbr.panelA;
+  if (v % 3 === 1 && pbr.panelB) return pbr.panelB;
+  if (v % 3 === 2 && pbr.metalBlue) return pbr.metalBlue;
+  return pbr.panelA || pbr.panelB || pbr.metalBlue || null;
+}
+
 function buildingMat(tint, tex, intensity, v) {
-  return new THREE.MeshStandardMaterial({
-    color: tint,
-    roughness: 0.45 + (v % 3) * 0.06,
-    metalness: 0.55,
+  const surf = surfaceFor(v);
+  const mat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(tint),
+    map: surf ? surf.diff : null,
+    normalMap: surf ? surf.nor : null,
+    aoMap: surf && surf.ao ? surf.ao : null,
+    aoMapIntensity: 0.75,
+    roughnessMap: surf ? surf.rough : null,
+    roughness: 0.58,
+    metalness: 0.68,
     emissive: 0xffffff,
     emissiveMap: tex,
     emissiveIntensity: intensity,
-    envMapIntensity: 0.75,
+    envMapIntensity: 1.55,
   });
+  if (surf && surf.nor) mat.normalScale.set(0.95, 0.95);
+  return mat;
 }
-const BUILDING_MATS = [];
-for (let v = 0; v < 8; v++) BUILDING_MATS.push(buildingMat(BUILDING_TINTS[v], windowsTexture(v), 0.72 + (v % 3) * 0.07, v));
-for (let v = 0; v < 4; v++) BUILDING_MATS.push(buildingMat(BUILDING_TINTS[8 + v], bandTexture(v), 0.66 + (v % 2) * 0.08, v));
-for (let v = 0; v < 4; v++) BUILDING_MATS.push(buildingMat(BUILDING_TINTS[12 + v], finTexture(v), 0.68 + (v % 2) * 0.08, v));
 
-function signMat(text, color, vertical) {
-  return mat(`sign:${text}:${color}:${vertical}`, () =>
-    new THREE.MeshBasicMaterial({
-      map: signTexture(text, color, vertical),
-      color: new THREE.Color(1.15, 1.15, 1.15),
+export function initBuildingMaterials() {
+  if (BUILDING_MATS.length) return;
+  for (let v = 0; v < 8; v++) BUILDING_MATS.push(buildingMat(BUILDING_TINTS[v], windowsTexture(v), 0.72 + (v % 3) * 0.07, v));
+  for (let v = 0; v < 4; v++) BUILDING_MATS.push(buildingMat(BUILDING_TINTS[8 + v], bandTexture(v), 0.66 + (v % 2) * 0.08, v + 1));
+  for (let v = 0; v < 4; v++) BUILDING_MATS.push(buildingMat(BUILDING_TINTS[12 + v], finTexture(v), 0.68 + (v % 2) * 0.08, v + 2));
+}
+
+let signAtlasReady = null;
+function signAtlasMat() {
+  return mat('signatlas', () => {
+    signAtlasReady = getSignAtlas([...new Set([...SIGN_WORDS, 'コンビニ 24時間', '神社'])]);
+    return new THREE.MeshBasicMaterial({
+      map: signAtlasReady.texture,
+      vertexColors: true,
+      color: new THREE.Color(1.35, 1.35, 1.35),
       transparent: true,
       side: THREE.DoubleSide,
       depthWrite: false,
       fog: true,
-    })
-  );
+    });
+  });
+}
+
+const signGeoCache = new Map();
+function signGeometry(word, color, vertical) {
+  const key = `${word}|${color}|${vertical}`;
+  let g = signGeoCache.get(key);
+  if (!g) {
+    signAtlasMat();
+    const rect = signAtlasReady.map.get(`${word}|${vertical}`) || signAtlasReady.map.values().next().value;
+    const [u0, v0, u1, v1] = rect;
+    g = new THREE.BufferGeometry();
+    const pos = new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]);
+    const uv = new Float32Array([u0, v0, u1, v0, u1, v1, u0, v1]);
+    const c = new THREE.Color(color).multiplyScalar(1.5);
+    const col = new Float32Array([c.r, c.g, c.b, c.r, c.g, c.b, c.r, c.g, c.b, c.r, c.g, c.b]);
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    signGeoCache.set(key, g);
+  }
+  return g;
+}
+
+function addSign(parent, word, color, vertical, x, y, z, w, h, ry = 0) {
+  const m = new THREE.Mesh(signGeometry(word, color, vertical), signAtlasMat());
+  m.position.set(x, y, z);
+  m.scale.set(w, h, 1);
+  if (ry) m.rotation.y = ry;
+  parent.add(m);
+  return m;
 }
 
 function storefrontMat(color) {
@@ -348,13 +567,14 @@ function finalizeGlows(rec, parent) {
   geo.setAttribute('aColor', new THREE.BufferAttribute(col, 4));
   geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
   const pts = new THREE.Points(geo, glowMat);
-  pts.frustumCulled = false;
+  geo.computeBoundingSphere();
+  pts.frustumCulled = true;
   parent.add(pts);
   rec.glows = null;
 }
 
 function addStreak(parent, color, x, z, y, dirX, dirZ, len = 10, width = 2.6, opacity = 0.22) {
-  const m = new THREE.Mesh(geoPlane, streakMat(color, +(opacity * 0.85).toFixed(3)));
+  const m = new THREE.Mesh(geoPlane, streakMat(color, +(opacity * 1.2).toFixed(3)));
   m.rotation.order = 'YXZ';
   m.rotation.y = Math.atan2(-dirX, -dirZ);
   m.rotation.x = -Math.PI / 2;
@@ -366,7 +586,7 @@ function addStreak(parent, color, x, z, y, dirX, dirZ, len = 10, width = 2.6, op
 }
 
 function addWash(parent, c1, c2, x, z, dirX, dirZ, len, width, opacity) {
-  const m = new THREE.Mesh(geoPlane, washMat(c1, c2, opacity));
+  const m = new THREE.Mesh(geoPlane, washMat(c1, c2, +(opacity * 1.55).toFixed(2)));
   m.rotation.order = 'YXZ';
   m.rotation.y = Math.atan2(-dirX, -dirZ);
   m.rotation.x = -Math.PI / 2;
@@ -528,7 +748,7 @@ function buildRamen(rec, g, rng) {
   box(g, matDark(), 0, 0.1, -0.1, 2.7, 0.2, 1.2);
   box(g, matRoof(), 0, 2.08, -0.15, 3.1, 0.14, 1.8);
   for (const sx of [-1.38, 1.38]) for (const sz of [-0.85, 0.55]) box(g, matWood(), sx, 1.3, sz, 0.09, 1.6, 0.09);
-  plane(g, signMat('ラーメン', 0xff6a3a, false), 0, 2.46, 0.76, 2.1, 0.62, 0);
+  addSign(g, 'ラーメン', 0xff6a3a, false, 0, 2.46, 0.76, 2.1, 0.62, 0);
   addGlow(rec, g, 0xff6a3a, 0, 2.46, 0.85, 3.2, 0.32);
   for (const lx of [-0.78, 0, 0.78]) {
     sph(g, neonMat(0xff3a1c, 2.5), lx, 1.62, 0.58, 0.16);
@@ -562,6 +782,10 @@ function buildRamen(rec, g, rng) {
   });
 
   addStreak(g, 0xff6a3a, 0, 2.0, -0.22, 0, 1, 10, 2.8, 0.22);
+  const spill = new THREE.Mesh(getSpillGeometry(), spillMaterial(0xff6a3a));
+  spill.position.set(0, 1.05, 0.9);
+  spill.rotation.x = 0.05;
+  g.add(spill);
   addMarker(rec, g, 0xff6a3a);
 }
 
@@ -575,13 +799,17 @@ function buildSushi(rec, g, rng) {
     cyl(g, matRice(), px, 0.92, 0.66, 0.13, 0.06);
     cyl(g, k % 3 === 0 ? neonMat(0xffc24d, 1.1, 'egg') : k % 3 === 1 ? matSalmon() : matTuna(), px, 0.97, 0.66, 0.085, 0.05);
   }
-  plane(g, signMat('回転寿司', 0x35e8ff, false), 0, 2.68, 0.56, 3.8, 0.9, 0);
+  addSign(g, '回転寿司', 0x35e8ff, false, 0, 2.68, 0.56, 3.8, 0.9, 0);
   addGlow(rec, g, 0x35e8ff, 0, 2.68, 0.7, 4.6, 0.3);
   for (const lx of [-2.32, 2.32]) {
     sph(g, neonMat(0xfff0c8, 2.2, 'lantern'), lx, 2.5, 0.55, 0.16);
     addGlow(rec, g, 0xfff0c8, lx, 2.5, 0.6, 1.1, 0.4);
   }
   addStreak(g, 0x35e8ff, 0, 1.6, -0.22, 0, 1, 11, 3.0, 0.2);
+  const spill = new THREE.Mesh(getSpillGeometry(), spillMaterial(0x35e8ff));
+  spill.position.set(0, 1.1, 0.85);
+  spill.rotation.x = 0.05;
+  g.add(spill);
   addMarker(rec, g, 0x35e8ff);
 }
 
@@ -591,9 +819,14 @@ function buildKonbini(rec, g, rng) {
   plane(g, neonMat(0xd8fff0, 1.1, 'konbini'), 0, 1.15, 0.52, 5.2, 1.4, 0);
   const stripes = [0x2fe08a, 0xf2f2ff, 0x2fb8ff];
   for (let k = 0; k < 3; k++) box(g, neonMat(stripes[k], 1.5, 'stripe'), -1.9 + k * 1.9, 2.02, 0.6, 1.85, 0.16, 0.1);
-  plane(g, signMat('コンビニ 24時間', 0x39ff88, false), 0, 2.66, 0.56, 4.8, 1.2, 0);
+  addSign(g, 'コンビニ 24時間', 0x39ff88, false, 0, 2.66, 0.56, 4.8, 1.2, 0);
   addGlow(rec, g, 0x39ff88, 0, 2.66, 0.7, 5.2, 0.28);
   addStreak(g, 0xbfffe0, 0, 1.6, -0.22, 0, 1, 11, 4.0, 0.16);
+  const spill = new THREE.Mesh(getSpillGeometry(), spillMaterial(0x39ff88));
+  spill.position.set(0, 1.35, 0.8);
+  spill.scale.set(1.25, 1, 1.05);
+  spill.rotation.x = 0.04;
+  g.add(spill);
   addMarker(rec, g, 0x39ff88);
 }
 
@@ -625,7 +858,7 @@ function buildTorii(rec, g, rng) {
   box(g, matTorii(), 0, 4.15, 0, 4.5, 0.32, 0.48);
   box(g, matDark(), 0, 4.38, 0, 4.9, 0.16, 0.7);
   box(g, matTorii(), 0, 3.4, 0, 3.7, 0.24, 0.34);
-  plane(g, signMat('神社', 0xffd166, false), 0, 3.78, 0.2, 1.1, 0.42, 0);
+  addSign(g, '神社', 0xffd166, false, 0, 3.78, 0.2, 1.1, 0.42, 0);
   addGlow(rec, g, 0xff3b30, 0, 4.1, 0, 6.5, 0.22);
   addStreak(g, 0xff3b30, 0, 1.0, -0.22, 0, 1, 9, 3.2, 0.18);
   addMarker(rec, g, 0xff3b30);
@@ -635,7 +868,7 @@ function buildBillboard(rec, g, rng) {
   box(g, matDark(), 0, 0.75, -0.1, 0.45, 1.5, 0.45);
   box(g, matDark(), 0, 1.6, -0.1, 3.6, 0.18, 0.3);
   box(g, matDark(), 0, 4.35, -0.15, 4.6, 5.6, 0.16);
-  const idx = Math.floor(rng() * 4);
+  const idx = Math.floor(rng() * 6);
   const bm = new THREE.MeshBasicMaterial({
     map: billboardTexture(idx),
     color: new THREE.Color(1.05, 1.05, 1.05),
@@ -1152,9 +1385,9 @@ function addBlockSigns(rec, g, rng, parts, count, withGlow) {
     const yMin = Math.min(yMax, 2.6 + sh / 2);
     let y = yMax > yMin ? yMin + Math.pow(rng(), 1.8) * (yMax - yMin) : Math.max(sh / 2 + 2, yMax);
     y = Math.max(y, sh / 2 + 1.6);
-    plane(g, signMat(word, color, vertical), px, y, pz, sw, sh, side.ry);
+    addSign(g, word, color, vertical, px, y, pz, sw, sh, side.ry);
     if (withGlow) addGlow(rec, g, color, px + side.nx * 0.35, y, pz + side.nz * 0.35, Math.max(sw, sh) * 1.5, 0.25);
-    if (rng() < 0.5) {
+    if (rng() < 0.8) {
       const bword = SIGN_WORDS[Math.floor(rng() * SIGN_WORDS.length)];
       const bcol = NEON[Math.floor(rng() * NEON.length)];
       const bh = 3.2 + rng() * 1.6;
@@ -1176,7 +1409,7 @@ function addBlockSigns(rec, g, rng, parts, count, withGlow) {
           bx2 = (best.x0 + best.x1) / 2 + off2;
         }
       }
-      plane(g, signMat(bword, bcol, true), bx2, bY, bz2, 1.25, bh, side.ry + Math.PI / 2);
+      addSign(g, bword, bcol, true, bx2, bY, bz2, 1.25, bh, side.ry + Math.PI / 2);
       if (withGlow) addGlow(rec, g, bcol, bx2, bY, bz2, bh * 0.9, 0.2);
     }
   }
@@ -1184,7 +1417,7 @@ function addBlockSigns(rec, g, rng, parts, count, withGlow) {
 
 function addTallBillboard(rec, g, rng, parts) {
   const tall = parts.filter((p) => p.h > 26).sort((a, b) => b.h - a.h)[0];
-  if (!tall || rng() > 0.8) return;
+  if (!tall || rng() > 0.95) return;
   const dists = [BLOCK_HALF - tall.z1, BLOCK_HALF + tall.z0, BLOCK_HALF - tall.x1, BLOCK_HALF + tall.x0];
   const side = ARMS[dists.indexOf(Math.min(...dists))];
   const bw = 6.2;
@@ -1202,7 +1435,7 @@ function addTallBillboard(rec, g, rng, parts) {
     bx = (tall.x0 + tall.x1) / 2;
   }
   const y = Math.min(0.25 + tall.h - bh / 2 - 1, 10 + rng() * 12 + bh / 2);
-  const idx = Math.floor(rng() * 4);
+  const idx = Math.floor(rng() * 6);
   const bm = new THREE.MeshBasicMaterial({
     map: billboardTexture(idx),
     color: new THREE.Color(1.05, 1.05, 1.05),
@@ -1220,6 +1453,143 @@ function addTallBillboard(rec, g, rng, parts) {
 
 /* ---------------- block specials ---------------- */
 
+const KIOSK_DEFS = [
+  { kind: 'ramen', word: 'ラーメン', color: 0xff6a3a, accent: 0xffd23f },
+  { kind: 'sushi', word: '寿司', color: 0x35e8ff, accent: 0xff8ab8 },
+  { kind: 'takoyaki', word: 'たこ焼', color: 0xffb000, accent: 0xffe066 },
+  { kind: 'izakaya', word: '居酒屋', color: 0xff3b5c, accent: 0xffb000 },
+  { kind: 'tech', word: '電脳', color: 0x9a6bff, accent: 0x00f0ff },
+  { kind: 'konbini', word: 'コンビニ', color: 0x39ff88, accent: 0xd8fff0 },
+];
+
+const matKioskGlass = () =>
+  mat('kioskglass', () =>
+    new THREE.MeshStandardMaterial({
+      color: 0x9fe8ff,
+      metalness: 0.9,
+      roughness: 0.06,
+      transparent: true,
+      opacity: 0.22,
+      envMapIntensity: 1.6,
+      depthWrite: false,
+    })
+  );
+
+function buildKiosk(rec, pg, rng, defIdx) {
+  const def = KIOSK_DEFS[defIdx % KIOSK_DEFS.length];
+  const dark = matDark();
+  const body = matShopBody();
+  const accent = def.accent;
+
+  box(pg, matSidewalk(), 0, 0.02, 0, 5.7, 0.04, 3.25);
+  box(pg, dark, 0, 0.1, 0, 5.4, 0.18, 3.0);
+  box(pg, body, 0, 1.45, -1.18, 5.1, 2.55, 0.22);
+  box(pg, body, -2.5, 1.45, -0.25, 0.16, 2.55, 2.0);
+  box(pg, body, 2.5, 1.45, -0.25, 0.16, 2.55, 2.0);
+  plane(pg, interiorMat(defIdx), 0, 1.55, -1.05, 4.7, 1.95, 0);
+
+  box(pg, dark, 0, 0.35, -0.42, 4.7, 0.5, 1.25);
+  box(pg, matWood(), 0, 0.62, 0.52, 4.85, 1.02, 0.7);
+  box(pg, dark, 0, 1.16, 0.52, 5.05, 0.08, 0.88);
+  box(pg, neonMat(def.color, 2.0, 'kioskline'), 0, 0.13, 0.92, 4.9, 0.06, 0.06);
+  box(pg, matKioskGlass(), 0, 1.56, 0.86, 4.4, 0.5, 0.035);
+
+  box(pg, matRoof(), 0, 2.86, -0.05, 5.7, 0.16, 3.35);
+  box(pg, neonMat(accent, 2.3, 'kioskedge'), 0, 2.76, 1.66, 5.4, 0.09, 0.12);
+  for (const sx of [-2.62, 2.62]) {
+    for (const sz of [-1.5, 1.56]) box(pg, dark, sx, 1.42, sz, 0.12, 2.7, 0.12);
+  }
+  const awn = box(pg, matAwning(def.color), 0, 2.52, 2.05, 5.35, 0.06, 0.95);
+  awn.rotation.x = 0.32;
+
+  addSign(pg, def.word, def.color, false, 0, 3.4, 0.85, 4.3, 1.34, 0);
+  addGlow(rec, pg, def.color, 0, 3.4, 1.0, 5.5, 0.24);
+  addSign(pg, def.word, accent, true, -2.78, 2.05, 0.4, 1.0, 2.8, 0);
+
+  for (const lx of [-1.85, -0.62, 0.62, 1.85]) {
+    sph(pg, neonMat(accent, 2.3, 'lantern'), lx, 2.52, 1.62, 0.14);
+    addGlow(rec, pg, accent, lx, 2.5, 1.68, 1.2, 0.45);
+  }
+  for (const sx of [-1.35, 0, 1.35]) cyl(pg, dark, sx, 0.28, 1.38, 0.17, 0.56);
+
+  cyl(pg, dark, -1.7, 1.32, 0.42, 0.24, 0.28);
+  cyl(pg, matRice(), -1.25, 1.24, 0.5, 0.14, 0.1);
+  cyl(pg, matRice(), -1.05, 1.24, 0.32, 0.14, 0.1);
+  box(pg, dark, 1.7, 1.3, 0.42, 0.42, 0.24, 0.34);
+  box(pg, neonMat(accent, 1.8, 'reg'), 1.7, 1.32, 0.6, 0.3, 0.12, 0.03);
+  for (const bx of [0.5, 0.72, 0.94]) {
+    cyl(pg, neonMat(bx < 0.7 ? 0xff4d5a : bx < 0.85 ? 0x39ff88 : 0xffd23f, 1.2, 'bottle'), bx, 1.29, 0.34, 0.06, 0.2);
+  }
+  box(pg, matCrate(0x6a4a2a), 2.95, 0.55, 0.4, 0.6, 0.55, 0.6);
+  box(pg, matCrate(0x4a3a5a), 2.95, 1.08, 0.38, 0.5, 0.46, 0.5);
+
+  addGlow(rec, pg, def.color, 0, 1.9, 0.25, 4.6, 0.16);
+  addGlow(rec, pg, accent, 0, 2.6, 1.35, 3.8, 0.16);
+
+  const spill = new THREE.Mesh(getSpillGeometry(), spillMaterial(def.color));
+  spill.position.set(0, 1.1, 0.95);
+  spill.rotation.x = 0.055;
+  pg.add(spill);
+}
+
+function addKiosks(rec, g, rng, cx, cz, cuts, count, avoid = []) {
+  const used = [];
+  const variants = [0, 1, 2, 3, 4, 5].sort(() => rng() - 0.5);
+  for (let k = 0; k < count; k++) {
+    let placed = false;
+    let px = 0;
+    let pz = 0;
+    let faceX = 0;
+    let faceZ = 1;
+    let ry = 0;
+    for (let tries = 0; tries < 28 && !placed; tries++) {
+      const sideIdx = Math.floor(rng() * 4);
+      const t = (rng() * 2 - 1) * 11.5;
+      const pos = sidePos(sideIdx, LOT_HALF - 1.85, t);
+      const s = ARMS[sideIdx];
+      const nx = -s.nx;
+      const nz = -s.nz;
+      placed = true;
+      for (const c of cuts) if (Math.hypot(pos.x - c.x, pos.z - c.z) < BUILDING_CUT + 1.5) placed = false;
+      for (const u of used) if (Math.hypot(pos.x - u.x, pos.z - u.z) < 8.5) placed = false;
+      for (const a of avoid) if (Math.hypot(pos.x - a[0], pos.z - a[1]) < a[2]) placed = false;
+      if (placed) {
+        px = pos.x;
+        pz = pos.z;
+        faceX = nx;
+        faceZ = nz;
+        ry = Math.atan2(nx, nz);
+      }
+    }
+    if (!placed) continue;
+    used.push({ x: px, z: pz });
+    const pg = new THREE.Group();
+    pg.position.set(px, 0.25, pz);
+    pg.rotation.y = ry;
+    g.add(pg);
+    const defIdx = variants[k % variants.length];
+    buildKiosk(rec, pg, rng, defIdx);
+    mergeStaticChildren(pg, rec.geos);
+    const ocx = cx + px - faceX * 0.1;
+    const ocz = cz + pz - faceZ * 0.1;
+    const hx = Math.abs(faceX) > 0.5 ? 1.55 : 2.8;
+    const hz = Math.abs(faceZ) > 0.5 ? 1.55 : 2.8;
+    rec.obstacles.push({ x0: ocx - hx, x1: ocx + hx, z0: ocz - hz, z1: ocz + hz });
+    rec.storeSpots.push({
+      key: `${rec.i},${rec.j},k${k}`,
+      type: KIOSK_DEFS[defIdx].kind,
+      color: KIOSK_DEFS[defIdx].color,
+      vendorX: cx + px - faceX * 0.12,
+      vendorY: 0.87,
+      vendorZ: cz + pz - faceZ * 0.12,
+      frontX: cx + px + faceX * 2.15,
+      frontZ: cz + pz + faceZ * 2.15,
+      faceX,
+      faceZ,
+    });
+  }
+}
+
 function buildPark(rec, g, rng, cuts) {
   const size = LOT_HALF * 2;
   box(g, matPark(), 0, 0.265, 0, size, 0.04, size);
@@ -1228,10 +1598,11 @@ function buildPark(rec, g, rng, cuts) {
     box(g, matSidewalk(), 0, 0.29, 0, size, 0.02, 3.2);
     box(g, matSidewalk(), 0, 0.29, 0, 3.2, 0.02, size);
   }
-  const treeColors = [0x18ff9c, 0xff4fd8, 0x2fd8ff, 0xffd23f];
-  const n = 8 + Math.floor(rng() * 4);
   const cxw = (rec.i + 0.5) * TILE;
   const czw = (rec.j + 0.5) * TILE;
+  addKiosks(rec, g, rng, cxw, czw, cuts, 2, [[0, -LOT_HALF + 3.6, 6.5]]);
+  const treeColors = [0x18ff9c, 0xff4fd8, 0x2fd8ff, 0xffd23f];
+  const n = 8 + Math.floor(rng() * 4);
   let treeIdx = 0;
   for (let t = 0; t < n; t++) {
     let px = 0;
@@ -1242,9 +1613,10 @@ function buildPark(rec, g, rng, cuts) {
       pz = (rng() * 2 - 1) * (LOT_HALF - 2);
       ok = Math.abs(px) > 2.4 && Math.abs(pz) > 2.4;
       if (ok) for (const c of cuts) if (Math.hypot(px - c.x, pz - c.z) < BUILDING_CUT) ok = false;
+      if (ok) for (const sp of rec.storeSpots) if (Math.hypot(px - (sp.vendorX - cxw), pz - (sp.vendorZ - czw)) < 5.8) ok = false;
     }
     if (!ok) continue;
-    const th = 1.8 + rng() * 1.2;
+    const th = 2.0 + rng() * 1.3;
     const tGroup = new THREE.Group();
     tGroup.position.set(px, 0, pz);
     g.add(tGroup);
@@ -1254,13 +1626,24 @@ function buildPark(rec, g, rng, cuts) {
       tGroup.visible = false;
       continue;
     }
-    box(tGroup, matTreeTrunk(), 0, 0.27 + th / 2, 0, 0.26, th, 0.26);
-    const crown = new THREE.Mesh(geoSphere, neonMat(col, 1.25, 'tree'));
-    crown.position.set(0, 0.27 + th + 0.7, 0);
-    const cs = 2.4 + rng() * 1.2;
-    crown.scale.set(cs, cs * 0.8, cs);
-    tGroup.add(crown);
-    addGlow(rec, g, col, px, 0.27 + th + 0.7, pz, cs * 2.4, 0.28);
+    box(tGroup, matTreeTrunk(), 0, 0.27 + th / 2, 0, 0.32, th, 0.32);
+    box(tGroup, neonMat(col, 2.0, 'treering'), 0, 0.27 + th * 0.32, 0, 0.42, 0.07, 0.42);
+    box(tGroup, neonMat(col, 2.0, 'treering'), 0, 0.27 + th * 0.68, 0, 0.42, 0.07, 0.42);
+    const hm = holoTreeMat(col);
+    const cs = 1.5 + rng() * 0.7;
+    const c1 = new THREE.Mesh(geoIcosa, hm);
+    c1.position.set(0, 0.27 + th + cs * 0.62, 0);
+    c1.scale.set(cs, cs * 0.86, cs);
+    c1.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+    tGroup.add(c1);
+    const c2 = new THREE.Mesh(geoIcosa, hm);
+    c2.position.set((rng() - 0.5) * cs * 0.8, 0.27 + th + cs * 1.05, (rng() - 0.5) * cs * 0.8);
+    const cs2 = cs * (0.48 + rng() * 0.2);
+    c2.scale.set(cs2, cs2 * 0.82, cs2);
+    c2.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+    tGroup.add(c2);
+    mergeStaticChildren(tGroup, rec.geos);
+    addGlow(rec, g, col, px, 0.27 + th + cs * 0.8, pz, cs * 3.2, 0.36);
     rec.breakables.push({
       key,
       obj: tGroup,
@@ -1278,6 +1661,7 @@ function buildPark(rec, g, rng, cuts) {
   tg.scale.setScalar(0.85);
   g.add(tg);
   buildTorii(rec, tg, rng);
+  mergeStaticChildren(tg, rec.geos);
   for (const sx of [-1, 1]) {
     const key = `${rec.i},${rec.j},ptorii${sx}`;
     if (rec._destroyed.has(`${rec.i},${rec.j},ptorii-1`) || rec._destroyed.has(`${rec.i},${rec.j},ptorii1`)) {
@@ -1315,7 +1699,7 @@ function buildPlaza(rec, g, rng, cuts) {
   box(base, matDark(), 0, 0.8, -0.15, 1.6, 1.6, 1.2);
   box(base, matDark(), 0, 3.0, -0.2, 0.3, 3.2, 0.3);
   box(base, matDark(), 0, 4.6, -0.25, 5.6, 6.8, 0.2);
-  const idx = Math.floor(rng() * 4);
+  const idx = Math.floor(rng() * 6);
   const bm = new THREE.MeshBasicMaterial({
     map: billboardTexture(idx),
     color: new THREE.Color(1.05, 1.05, 1.05),
@@ -1332,6 +1716,7 @@ function buildPlaza(rec, g, rng, cuts) {
   addGlow(rec, g, 0xff2a8a, 0, 4.9, 0, 10, 0.2);
   rec.obstacles.push({ x0: cxw - 3.0, x1: cxw + 3.0, z0: czw - 0.8, z1: czw + 0.8 });
   addStreak(g, 0xff2a8a, 0, 0.9, -0.22, 0, 1, 12, 4.5, 0.17);
+  addKiosks(rec, g, rng, cxw, czw, cuts, 3);
   rec.markers.push({ x: 0, z: 0, color: 0xff2a8a });
 }
 
@@ -1382,6 +1767,7 @@ function addPropsRow(rec, g, rng, cuts, count) {
     pg.rotation.y = ARMS[sideIdx].ry;
     g.add(pg);
     PROP_BUILDERS[type](rec, pg, rng);
+    mergeStaticChildren(pg, rec.geos);
     if (type === 'torii') continue;
     const dims = OBSTACLE_DIMS[type];
     if (dims) {
@@ -1392,6 +1778,23 @@ function addPropsRow(rec, g, rng, cuts, count) {
       if (rec._destroyed.has(key)) {
         pg.visible = false;
         continue;
+      }
+      if (type === 'ramen' || type === 'sushi' || type === 'konbini') {
+        const faceX = ARMS[sideIdx].nx;
+        const faceZ = ARMS[sideIdx].nz;
+        rec.storeSpots.push({
+          key,
+          type,
+          color: type === 'ramen' ? 0xff6a3a : type === 'sushi' ? 0x35e8ff : 0x39ff88,
+          vendorX: cxw + pos.x - faceX * 0.55,
+          vendorY: 0.75,
+          vendorZ: czw + pos.z - faceZ * 0.55,
+          frontX: cxw + pos.x + faceX * 2.1,
+          frontZ: czw + pos.z + faceZ * 2.1,
+          faceX,
+          faceZ,
+          breakKey: key,
+        });
       }
       const info = BREAK_INFO[type];
       rec.breakables.push({
@@ -1411,7 +1814,7 @@ function addPropsRow(rec, g, rng, cuts, count) {
 }
 
 function addLamps(rec, g, rng) {
-  const lampSides = [0, 1, 2, 3].sort(() => rng() - 0.5).slice(0, 2);
+  const lampSides = [0, 1, 2, 3].sort(() => rng() - 0.5).slice(0, 1);
   const cxw = (rec.i + 0.5) * TILE;
   const czw = (rec.j + 0.5) * TILE;
   let idx = 0;
@@ -1423,25 +1826,19 @@ function addLamps(rec, g, rng) {
     lg.position.set(pos.x, 0, pos.z);
     lg.rotation.y = s.ry;
     g.add(lg);
-    box(lg, matDark(), 0, 2.85, 0, 0.12, 5.2, 0.12);
-    box(lg, matDark(), 0, 5.4, 0.85, 0.1, 0.1, 1.8);
     const lampColor = rng() < 0.5 ? 0x7fe9ff : 0xffc46b;
-    box(lg, neonMat(lampColor, 2.8, 'lamp'), 0, 5.3, 1.65, 1.1, 0.09, 0.3);
-    const glowM = spriteMat(`lampglow:${lampColor}`, () =>
-      new THREE.SpriteMaterial({
-        map: glowTexture(),
-        color: lampColor,
-        transparent: true,
-        opacity: 0.32,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        fog: true,
-      })
-    );
-    const spr = new THREE.Sprite(glowM);
-    spr.position.set(0, 5.2, 1.65);
-    spr.scale.setScalar(3.4);
-    lg.add(spr);
+    if (pbr.lampTemplate) {
+      lg.add(pbr.lampTemplate.clone(true));
+    } else {
+      box(lg, matDark(), 0, 2.85, 0, 0.12, 5.2, 0.12);
+      box(lg, matDark(), 0, 5.4, 0.85, 0.1, 0.1, 1.8);
+      box(lg, neonMat(lampColor, 2.8, 'lamp'), 0, 5.3, 1.65, 1.1, 0.09, 0.3);
+    }
+    const cone = new THREE.Mesh(getConeGeometry(), lightConeMaterial(lampColor));
+    cone.position.set(0, 2.55, 1.65);
+    cone.renderOrder = 3;
+    lg.add(cone);
+    addGlow(rec, lg, lampColor, 0, 5.2, 1.65, 3.4, 0.42);
     addStreak(lg, lampColor, 0, 1.7, 0.04, 0, 1, 9, 2.6, 0.2);
     const key = `${rec.i},${rec.j},lamp${idx++}`;
     if (rec._destroyed.has(key)) {
@@ -1466,7 +1863,7 @@ function addSmallBreakables(rec, g, rng, cuts) {
   const cxw = (rec.i + 0.5) * TILE;
   const czw = (rec.j + 0.5) * TILE;
   const crateCols = [0x6a4a2a, 0x4a3a5a, 0x8a5a2a, 0x2a5a4a, 0x7a3a4a];
-  for (let k = 0; k < 2; k++) {
+  for (let k = 0; k < 1; k++) {
     let sideIdx = 0;
     let t = 0;
     let pos = null;
@@ -1515,7 +1912,7 @@ function addSmallBreakables(rec, g, rng, cuts) {
       const word = SIGN_WORDS[Math.floor(rng() * SIGN_WORDS.length)];
       box(sg, matDark(), -0.35, 0.55, 0, 0.08, 1.1, 0.6);
       box(sg, matDark(), 0.35, 0.55, 0, 0.08, 1.1, 0.6);
-      plane(sg, signMat(word, col, false), 0, 1.18, 0.01, 1.35, 0.45, 0);
+      addSign(sg, word, col, false, 0, 1.18, 0.01, 1.35, 0.45, 0);
       box(sg, neonMat(col, 1.5, 'signpost'), 0, 0.3, 0, 0.9, 0.06, 0.5);
       rec.breakables.push({
         key,
@@ -1589,6 +1986,188 @@ function addCurbTrim(rec, g, rng, i, j) {
 
 /* ---------------- city ---------------- */
 
+function addHoloPanels(rec, g, rng, parts) {
+  const count = 1 + (rng() < 0.45 ? 1 : 0);
+  for (let k = 0; k < count; k++) {
+    const p = parts[Math.floor(rng() * parts.length)];
+    if (!p) continue;
+    const dists = [BLOCK_HALF - p.z1, BLOCK_HALF + p.z0, BLOCK_HALF - p.x1, BLOCK_HALF + p.x0];
+    const side = ARMS[dists.indexOf(Math.min(...dists))];
+    const bw = 4.2 + rng() * 1.6;
+    const bh = bw * 1.25;
+    let bx;
+    let bz;
+    if (p.round) {
+      bx = p.px + side.nx * (p.round * 0.98 + 0.05);
+      bz = p.pz + side.nz * (p.round * 0.98 + 0.05);
+    } else if (side.nx !== 0) {
+      bx = side.nx > 0 ? p.x1 + 0.14 : p.x0 - 0.14;
+      bz = (p.z0 + p.z1) / 2 + (rng() - 0.5) * Math.max(0, p.z1 - p.z0 - bw - 1);
+    } else {
+      bz = side.nz > 0 ? p.z1 + 0.14 : p.z0 - 0.14;
+      bx = (p.x0 + p.x1) / 2 + (rng() - 0.5) * Math.max(0, p.x1 - p.x0 - bw - 1);
+    }
+    const yMax = 0.25 + p.h - bh / 2 - 1.2;
+    const y = Math.min(yMax, 7 + rng() * 9 + bh / 2);
+    if (y < bh / 2 + 3) continue;
+    const idx = Math.floor(rng() * 6);
+    const bm = new THREE.MeshBasicMaterial({
+      map: billboardTexture(idx),
+      color: new THREE.Color(1.15, 1.15, 1.15),
+      transparent: true,
+      opacity: 0.93,
+      side: THREE.DoubleSide,
+      fog: true,
+    });
+    plane(g, bm, bx, y, bz, bw, bh, side.ry);
+    const ph = rng() * 10;
+    rec.anim.push((t) => {
+      bm.opacity = 0.86 + 0.1 * Math.sin(t * 5 + ph) - (Math.sin(t * 31 + ph * 3) > 0.96 ? 0.3 : 0);
+    });
+    addGlow(rec, g, idx % 2 ? 0x00e8ff : 0xff2a8a, bx + side.nx * 0.4, y, bz + side.nz * 0.4, Math.max(bw, bh) * 1.4, 0.2);
+  }
+}
+
+function addCables(rec, g, rng, i, j) {
+  if (rng() > 0.62) return;
+  const south = edgeOpen(i, j, 2) && nodeInfo(i, j).type !== 'roundabout' && nodeInfo(i + 1, j).type !== 'roundabout';
+  const west = edgeOpen(i, j, 0) && nodeInfo(i, j).type !== 'roundabout' && nodeInfo(i, j + 1).type !== 'roundabout';
+  if (!south && !west) return;
+  const useSouth = south && (!west || rng() < 0.5);
+  const nCables = 1 + (rng() < 0.35 ? 1 : 0);
+  for (let c = 0; c < nCables; c++) {
+    const off = (rng() * 2 - 1) * 11;
+    const y = 6.6 + rng() * 2.2;
+    const col = NEON[Math.floor(rng() * NEON.length)];
+    if (useSouth) {
+      box(g, matDark(), off, y, -30, 0.06, 0.06, 16.4);
+      for (let k = -2; k <= 2; k++) {
+        const lz = -30 + k * 3.2;
+        const dz = 0.35 + Math.abs(k) * 0.12;
+        box(g, matDark(), off, y - dz, lz, 0.03, dz * 2, 0.03);
+        if (k % 2 === 0) {
+          sph(g, neonMat(col, 2.2, 'lantern'), off, y - dz * 2 - 0.16, lz, 0.16);
+          addGlow(rec, g, col, off, y - dz * 2 - 0.16, lz, 1.7, 0.5);
+        }
+      }
+    } else {
+      box(g, matDark(), -30, y, off, 16.4, 0.06, 0.06);
+      for (let k = -2; k <= 2; k++) {
+        const lx = -30 + k * 3.2;
+        const dz = 0.35 + Math.abs(k) * 0.12;
+        box(g, matDark(), lx, y - dz, off, 0.03, dz * 2, 0.03);
+        if (k % 2 === 0) {
+          sph(g, neonMat(col, 2.2, 'lantern'), lx, y - dz * 2 - 0.16, off, 0.16);
+          addGlow(rec, g, col, lx, y - dz * 2 - 0.16, off, 1.7, 0.5);
+        }
+      }
+    }
+  }
+}
+
+function addParkedBikes(rec, g, rng, cuts) {
+  if (rng() > 0.55) return;
+  let ok = false;
+  let pos = null;
+  let sideIdx = 0;
+  for (let tries = 0; tries < 12 && !ok; tries++) {
+    sideIdx = Math.floor(rng() * 4);
+    const t = (rng() * 2 - 1) * 15;
+    pos = sidePos(sideIdx, BLOCK_HALF - 1.2, t);
+    ok = true;
+    for (const c of cuts) if (Math.hypot(pos.x - c.x, pos.z - c.z) < 15.5) ok = false;
+  }
+  if (!ok || !pos) return;
+  const pg = new THREE.Group();
+  pg.position.set(pos.x, 0.25, pos.z);
+  pg.rotation.y = ARMS[sideIdx].ry + (rng() < 0.5 ? 0 : Math.PI);
+  g.add(pg);
+  const accent = NEON[Math.floor(rng() * NEON.length)];
+  box(pg, matDark(), 0, 0.62, 0, 0.55, 0.28, 1.55);
+  box(pg, matShopBody(), 0, 0.78, -0.35, 0.48, 0.14, 0.62);
+  box(pg, matDark(), 0, 0.88, 0.55, 0.42, 0.24, 0.34);
+  box(pg, neonMat(accent, 2.2, 'bike'), 0, 0.5, 0.82, 0.5, 0.12, 0.08);
+  box(pg, neonMat(accent, 2.0, 'bike'), 0, 0.34, 0.58, 0.42, 0.07, 0.42);
+  box(pg, neonMat(accent, 2.0, 'bike'), 0, 0.34, -0.58, 0.42, 0.07, 0.42);
+  box(pg, matDark(), 0, 1.0, 0.72, 0.6, 0.06, 0.08);
+  mergeStaticChildren(pg, rec.geos);
+  addGlow(rec, pg, accent, 0, 0.4, 0, 2.2, 0.35);
+}
+
+function addNeonArch(rec, g, rng, i, j) {
+  const south = edgeOpen(i, j, 2) && nodeInfo(i, j).type !== 'roundabout' && nodeInfo(i + 1, j).type !== 'roundabout';
+  const west = edgeOpen(i, j, 0) && nodeInfo(i, j).type !== 'roundabout' && nodeInfo(i, j + 1).type !== 'roundabout';
+  if (!south && !west) return;
+  const useSouth = south && (!west || rng() < 0.5);
+  const off = (rng() * 2 - 1) * 9;
+  const col = NEON[Math.floor(rng() * NEON.length)];
+  const col2 = NEON[Math.floor(rng() * NEON.length)];
+  const word = SIGN_WORDS[Math.floor(rng() * SIGN_WORDS.length)];
+  const nm = neonMat(col, 2.2, 'arch');
+  if (useSouth) {
+    for (const sz of [-22.4, -37.6]) {
+      box(g, matDark(), off, 2.9, sz, 0.3, 5.6, 0.3);
+      box(g, nm, off + 0.18, 2.9, sz, 0.06, 5.2, 0.1);
+    }
+    box(g, matDark(), off, 5.75, -30, 0.34, 0.4, 15.6);
+    box(g, nm, off, 5.5, -30, 0.12, 0.08, 14.2);
+    addSign(g, word, col2, false, off, 6.15, -30, 3.4, 1.06, Math.PI / 2);
+    addGlow(rec, g, col, off, 5.6, -30, 6, 0.28);
+  } else {
+    for (const sx of [-22.4, -37.6]) {
+      box(g, matDark(), sx, 2.9, off, 0.3, 5.6, 0.3);
+      box(g, nm, sx, 2.9, off + 0.18, 0.1, 5.2, 0.06);
+    }
+    box(g, matDark(), -30, 5.75, off, 15.6, 0.4, 0.34);
+    box(g, nm, -30, 5.5, off, 14.2, 0.08, 0.12);
+    addSign(g, word, col2, false, -30, 6.15, off, 3.4, 1.06, 0);
+    addGlow(rec, g, col, -30, 5.6, off, 6, 0.28);
+  }
+}
+
+function addBuildingBeams(rec, g, rng, parts) {
+  let roofCount = 0;
+  let upCount = 0;
+  for (const p of parts) {
+    if (p.h > 30 && roofCount < 2 && rng() < 0.5) {
+      const col = NEON[Math.floor(rng() * NEON.length)];
+      const halfW = p.round ? p.round : Math.max(2, (p.x1 - p.x0) * 0.4);
+      const halfD = p.round ? p.round : Math.max(2, (p.z1 - p.z0) * 0.4);
+      const ox = (rng() - 0.5) * halfW;
+      const oz = (rng() - 0.5) * halfD;
+      const beam = new THREE.Mesh(getRoofBeamGeometry(), roofBeamMaterial(col));
+      beam.position.set(p.px + ox, 0.25 + p.h + 0.15, p.pz + oz);
+      beam.rotation.set((rng() - 0.5) * 0.26, rng() * 6.28, (rng() - 0.5) * 0.26);
+      beam.scale.set(0.9 + rng() * 0.3, 0.75 + rng() * 0.6, 0.9 + rng() * 0.3);
+      g.add(beam);
+      addGlow(rec, g, col, p.px + ox, 0.25 + p.h + 0.6, p.pz + oz, 5.5, 0.42);
+      roofCount++;
+    }
+    if (p.h > 15 && upCount < 3 && rng() < 0.65) {
+      const col = NEON[Math.floor(rng() * NEON.length)];
+      const side = ARMS[Math.floor(rng() * 4)];
+      const hx = p.round ? p.round * 0.98 : (p.x1 - p.x0) / 2;
+      const hz = p.round ? p.round * 0.98 : (p.z1 - p.z0) / 2;
+      let bx;
+      let bz;
+      if (side.nx !== 0) {
+        bx = p.px + side.nx * (hx + 0.6);
+        bz = p.pz + (rng() - 0.5) * Math.max(0, p.round ? p.round * 1.2 : p.z1 - p.z0 - 1.5);
+      } else {
+        bz = p.pz + side.nz * (hz + 0.6);
+        bx = p.px + (rng() - 0.5) * Math.max(0, p.round ? p.round * 1.2 : p.x1 - p.x0 - 1.5);
+      }
+      const beam = new THREE.Mesh(getUplightGeometry(), uplightMaterial(col));
+      beam.position.set(bx, 0.25, bz);
+      beam.rotation.set((rng() - 0.5) * 0.08, 0, (rng() - 0.5) * 0.08);
+      beam.scale.set(1, Math.min(2.4, p.h / 18), 1);
+      g.add(beam);
+      addGlow(rec, g, col, bx, 0.75, bz, 3.2, 0.35);
+      upCount++;
+    }
+  }
+}
+
 function splitLot(rng, targetCount) {
   const rects = [{ x0: -LOT_HALF, x1: LOT_HALF, z0: -LOT_HALF, z1: LOT_HALF }];
   while (rects.length < targetCount) {
@@ -1623,67 +2202,101 @@ export class City {
     this._dummy = new THREE.Object3D();
   }
 
+  freezeStatic(group) {
+    group.updateMatrixWorld(true);
+    group.traverse((o) => {
+      if (o.isMesh || o.isGroup || o.isPoints) o.matrixAutoUpdate = false;
+    });
+  }
+
+  applyShadows(group) {
+    group.traverse((o) => {
+      if (!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      const opaque = mats.every((m) => m && !m.transparent && m !== waterMaterial);
+      if (!opaque) return;
+      o.receiveShadow = true;
+      if (!o.isInstancedMesh && mats.some((m) => m.isMeshStandardMaterial || m.isMeshPhysicalMaterial)) o.castShadow = true;
+    });
+  }
+
   update(pos, budget = 2) {
     const ci = Math.floor(pos.x / TILE);
     const cj = Math.floor(pos.z / TILE);
-    const needed = new Set();
-    const pending = [];
-    for (let di = -STREAM_RADIUS; di <= STREAM_RADIUS; di++) {
-      for (let dj = -STREAM_RADIUS; dj <= STREAM_RADIUS; dj++) {
-        const i = ci + di;
-        const j = cj + dj;
-        const key = `${i},${j}`;
-        needed.add(key);
-        const wantDetail = isRiverCol(i) || Math.max(Math.abs(di), Math.abs(dj)) <= DETAIL_RADIUS;
-        const existing = this.blocks.get(key);
-        if (existing && existing.detailed !== wantDetail) {
-          this.scene.remove(existing.group);
-          if (existing.geos) for (const gg of existing.geos) gg.dispose();
-          this.blocks.delete(key);
-        }
-        if (!this.blocks.has(key)) {
-          const dx = (i + 0.5) * TILE - pos.x;
-          const dz = (j + 0.5) * TILE - pos.z;
-          pending.push({ i, j, key, wantDetail, d2: dx * dx + dz * dz });
-        }
-      }
-    }
-    for (const [key, rec] of this.blocks) {
-      if (!needed.has(key)) {
-        this.scene.remove(rec.group);
-        if (rec.geos) for (const gg of rec.geos) gg.dispose();
-        this.blocks.delete(key);
-      }
-    }
-    pending.sort((a, b) => a.d2 - b.d2);
-    const count = Math.min(pending.length, budget);
-    for (let k = 0; k < count; k++) {
-      const p = pending[k];
-      const rec = this.buildBlock(p.i, p.j, p.wantDetail);
-      this.blocks.set(p.key, rec);
-      this.scene.add(rec.group);
-    }
-
-    const neededNodes = new Set();
-    for (let ni = ci - STREAM_RADIUS; ni <= ci + STREAM_RADIUS + 1; ni++) {
-      for (let nj = cj - STREAM_RADIUS; nj <= cj + STREAM_RADIUS + 1; nj++) {
-        const info = nodeInfo(ni, nj);
-        const key = `n${ni},${nj}`;
-        neededNodes.add(key);
-        if (!this.nodes.has(key)) {
-          const rec = this.buildNode(ni, nj, info);
-          if (rec) {
-            this.nodes.set(key, rec);
-            this.scene.add(rec.group);
+    if (budget === Infinity || ci !== this._ci || cj !== this._cj) {
+      this._ci = ci;
+      this._cj = cj;
+      const needed = new Set();
+      const pending = [];
+      for (let di = -STREAM_RADIUS; di <= STREAM_RADIUS; di++) {
+        for (let dj = -STREAM_RADIUS; dj <= STREAM_RADIUS; dj++) {
+          const i = ci + di;
+          const j = cj + dj;
+          const key = `${i},${j}`;
+          needed.add(key);
+          const wantDetail = isRiverCol(i) || Math.max(Math.abs(di), Math.abs(dj)) <= DETAIL_RADIUS;
+          const existing = this.blocks.get(key);
+          if (existing && existing.detailed !== wantDetail) {
+            this.scene.remove(existing.group);
+            if (existing.geos) for (const gg of existing.geos) gg.dispose();
+            this.blocks.delete(key);
+          }
+          if (!this.blocks.has(key)) {
+            const dx = (i + 0.5) * TILE - pos.x;
+            const dz = (j + 0.5) * TILE - pos.z;
+            pending.push({ i, j, key, wantDetail, d2: dx * dx + dz * dz });
           }
         }
       }
-    }
-    for (const [key, rec] of this.nodes) {
-      if (!neededNodes.has(key)) {
-        this.scene.remove(rec.group);
-        this.nodes.delete(key);
+      for (const [key, rec] of this.blocks) {
+        if (!needed.has(key)) {
+          this.scene.remove(rec.group);
+          if (rec.geos) for (const gg of rec.geos) gg.dispose();
+          this.blocks.delete(key);
+        }
       }
+      pending.sort((a, b) => a.d2 - b.d2);
+      this._pending = pending;
+
+      const neededNodes = new Set();
+      for (let ni = ci - STREAM_RADIUS; ni <= ci + STREAM_RADIUS + 1; ni++) {
+        for (let nj = cj - STREAM_RADIUS; nj <= cj + STREAM_RADIUS + 1; nj++) {
+          const info = nodeInfo(ni, nj);
+          if (info.type === 'four' && (Math.abs(ni - ci) > DETAIL_RADIUS || Math.abs(nj - cj) > DETAIL_RADIUS)) continue;
+          const key = `n${ni},${nj}`;
+          neededNodes.add(key);
+          if (!this.nodes.has(key)) {
+            const rec = this.buildNode(ni, nj, info);
+            if (rec) {
+              mergeStaticChildren(rec.group, rec.geos);
+              this.applyShadows(rec.group);
+              this.nodes.set(key, rec);
+              this.scene.add(rec.group);
+              this.freezeStatic(rec.group);
+            }
+          }
+        }
+      }
+      for (const [key, rec] of this.nodes) {
+        if (!neededNodes.has(key)) {
+          this.scene.remove(rec.group);
+          if (rec.geos) for (const gg of rec.geos) gg.dispose();
+          this.nodes.delete(key);
+        }
+      }
+    }
+
+    const pend = this._pending;
+    if (!pend || pend.length === 0) return;
+    const count = Math.min(pend.length, budget);
+    for (let k = 0; k < count; k++) {
+      const p = pend.shift();
+      const rec = this.buildBlock(p.i, p.j, p.wantDetail);
+      mergeStaticChildren(rec.group, rec.geos);
+      this.applyShadows(rec.group);
+      this.blocks.set(p.key, rec);
+      this.scene.add(rec.group);
+      this.freezeStatic(rec.group);
     }
   }
 
@@ -1787,6 +2400,26 @@ export class City {
         if (rec && rec.obstacles.length) testList(rec.obstacles);
       }
     }
+  }
+
+  storeSpotsNear(pos, range) {
+    const out = [];
+    const ci = Math.floor(pos.x / TILE);
+    const cj = Math.floor(pos.z / TILE);
+    const r2 = range * range;
+    for (let di = -2; di <= 2; di++) {
+      for (let dj = -2; dj <= 2; dj++) {
+        const rec = this.blocks.get(`${ci + di},${cj + dj}`);
+        if (!rec || !rec.storeSpots || !rec.storeSpots.length) continue;
+        for (const sp of rec.storeSpots) {
+          if (sp.breakKey && this.destroyed.has(sp.breakKey)) continue;
+          const dx = sp.frontX - pos.x;
+          const dz = sp.frontZ - pos.z;
+          if (dx * dx + dz * dz <= r2) out.push(sp);
+        }
+      }
+    }
+    return out;
   }
 
   collideBreakables(car) {
@@ -1901,7 +2534,7 @@ export class City {
 
   buildBridge(rec, g, rng, cx, cz, localZ) {
     const bw = NEON[Math.floor(rng() * NEON.length)];
-    box(g, matDark(), 0, 0.03, localZ, 62, 0.08, 14.4);
+    box(g, pbr.deck || matDark(), 0, 0.03, localZ, 62, 0.08, 14.4);
     for (const sz of [-1, 1]) {
       box(g, matDark(), 0, 0.62, localZ + sz * 7.3, 60, 0.95, 0.26);
       box(g, neonMat(bw, 2.0, 'bridgerail'), 0, 1.14, localZ + sz * 7.3, 60, 0.09, 0.14);
@@ -1925,8 +2558,8 @@ export class City {
       addGlow(rec, g, c2, gx, 5.9, localZ, 5, 0.28);
     }
     let bl = 0;
-    for (const lx of [-20, 20]) {
-      for (const sz of [-1, 1]) {
+    for (const [lx, sz] of [[-16, -1], [16, 1]]) {
+      {
         const lz = localZ + sz * 6.5;
         const lg = new THREE.Group();
         lg.position.set(lx, 0, lz);
@@ -1934,21 +2567,12 @@ export class City {
         const lc = rng() < 0.5 ? 0x7fe9ff : 0xffc46b;
         box(lg, matDark(), 0, 2.1, 0, 0.11, 4.2, 0.11);
         box(lg, neonMat(lc, 2.6, 'lamp'), 0, 4.2, 0, 0.75, 0.08, 0.22);
-        const gm = spriteMat(`lampglow:${lc}`, () =>
-          new THREE.SpriteMaterial({
-            map: glowTexture(),
-            color: lc,
-            transparent: true,
-            opacity: 0.32,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending,
-            fog: true,
-          })
-        );
-        const spr = new THREE.Sprite(gm);
-        spr.position.set(0, 4.15, 0);
-        spr.scale.setScalar(2.8);
-        lg.add(spr);
+        const bcone = new THREE.Mesh(getConeGeometry(), lightConeMaterial(lc));
+        bcone.position.set(0, 1.4, 0);
+        bcone.scale.set(0.75, 0.72, 0.75);
+        bcone.renderOrder = 3;
+        lg.add(bcone);
+        addGlow(rec, lg, lc, 0, 4.15, 0, 2.8, 0.42);
         const key = `${rec.i},${rec.j},bl${bl++}`;
         if (rec._destroyed.has(key)) {
           lg.visible = false;
@@ -1983,6 +2607,7 @@ export class City {
       obstacles: [],
       glows: [],
       breakables: [],
+      storeSpots: [],
       geos: [],
       _destroyed: this.destroyed,
     };
@@ -2103,7 +2728,7 @@ export class City {
 
   buildNode(ni, nj, info) {
     const rng = mulberry32(hash2(ni * 13 + 5, nj * 17 + 3));
-    const rec = { key: `n${ni},${nj}`, group: new THREE.Group(), anim: [], obstacles: [], glows: [] };
+    const rec = { key: `n${ni},${nj}`, group: new THREE.Group(), anim: [], obstacles: [], glows: [], geos: [] };
     const g = rec.group;
     const wx = ni * TILE;
     const wz = nj * TILE;
@@ -2130,7 +2755,7 @@ export class City {
       g.add(ring2);
       addGlow(rec, g, ringColor, 0, 0.6, 0, 15, 0.22);
 
-      const idx = Math.floor(rng() * 4);
+      const idx = Math.floor(rng() * 6);
       const bm = new THREE.MeshBasicMaterial({
         map: billboardTexture(idx),
         color: new THREE.Color(1.05, 1.05, 1.05),
@@ -2179,11 +2804,11 @@ export class City {
       plane(armGroup, storefrontMat(sc), 0, 1.65, 7.0, 10.4, 2.2, Math.PI);
       const word = SIGN_WORDS[Math.floor(rng() * SIGN_WORDS.length)];
       const signColor = NEON[Math.floor(rng() * NEON.length)];
-      plane(armGroup, signMat(word, signColor, true), -4.4, 6.6, 6.98, 1.9, 5.3, Math.PI);
+      addSign(armGroup, word, signColor, true, -4.4, 6.6, 6.98, 1.9, 5.3, Math.PI);
       addGlow(rec, armGroup, signColor, -4.4, 6.6, 6.7, 6, 0.3);
       const word2 = SIGN_WORDS[Math.floor(rng() * SIGN_WORDS.length)];
       const signColor2 = NEON[Math.floor(rng() * NEON.length)];
-      plane(armGroup, signMat(word2, signColor2, false), 1.4, 4.6, 6.96, 4.6, 1.44, Math.PI);
+      addSign(armGroup, word2, signColor2, false, 1.4, 4.6, 6.96, 4.6, 1.44, Math.PI);
       addGlow(rec, armGroup, signColor2, 1.4, 4.6, 6.7, 5, 0.26);
       box(armGroup, neonMat(signColor2, 1.8, 'band'), 0, 2.95, 7.02, 13.7, 0.16, 0.1);
       const hx = 7.3;
@@ -2197,6 +2822,7 @@ export class City {
         z0: wz + oz - (alongX ? hx : hz),
         z1: wz + oz + (alongX ? hx : hz),
       });
+      mergeStaticChildren(armGroup, rec.geos);
       finalizeGlows(rec, g);
       return rec;
     }
@@ -2218,6 +2844,7 @@ export class City {
       obstacles: [],
       glows: [],
       breakables: [],
+      storeSpots: [],
       geos: [],
       _destroyed: this.destroyed,
     };
@@ -2283,17 +2910,22 @@ export class City {
       }
       if (parts.length) {
         addStorefronts(rec, g, rng, parts);
-        addBlockSigns(rec, g, rng, parts, market ? 5 + Math.floor(rng() * 2) : 3 + Math.floor(rng() * 2), true);
+        addBlockSigns(rec, g, rng, parts, market ? 6 + Math.floor(rng() * 2) : 4 + Math.floor(rng() * 2), true);
         addTallBillboard(rec, g, rng, parts);
         addSkybridges(rec, g, rng, parts);
+        addHoloPanels(rec, g, rng, parts);
+        addBuildingBeams(rec, g, rng, parts);
       }
     }
 
-    const propCount = type === 'market' ? 4 + Math.floor(rng() * 2) : type === 'tower' ? 2 + Math.floor(rng() * 2) : type === 'park' ? 2 : 3;
+    const propCount = type === 'market' ? 3 + Math.floor(rng() * 2) : type === 'tower' ? 2 + Math.floor(rng() * 2) : type === 'park' ? 1 + Math.floor(rng() * 2) : 2 + Math.floor(rng() * 2);
     addPropsRow(rec, g, rng, cuts, propCount);
     addLamps(rec, g, rng);
-    addSmallBreakables(rec, g, rng, cuts);
+    if (rng() < 0.85) addSmallBreakables(rec, g, rng, cuts);
     addSkybridgeOverRoad(rec, g, rng, i, j);
+    addCables(rec, g, rng, i, j);
+    addParkedBikes(rec, g, rng, cuts);
+    if (rng() < 0.24) addNeonArch(rec, g, rng, i, j);
 
     if (nodeInfo(i + 1, j + 1).type === 'four') {
       const sg = new THREE.Group();
@@ -2306,8 +2938,11 @@ export class City {
       sph(sg, matSignalAmber(), 0, 4.6, 0.21, 0.1);
       const greenDot = sph(sg, matSignalOff(), 0, 4.23, 0.21, 0.11);
       const phase = rng();
+      let lastGreen = null;
       rec.anim.push((t) => {
         const green = Math.floor(t / 4 + phase * 2) % 2 === 0;
+        if (green === lastGreen) return;
+        lastGreen = green;
         redDot.material = green ? matSignalOff() : matSignalRed();
         greenDot.material = green ? matSignalGreen() : matSignalOff();
       });

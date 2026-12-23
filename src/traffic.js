@@ -10,6 +10,8 @@ import {
   blockOutline,
   isRiverCol,
 } from './city.js';
+import { pbr } from './materials.js';
+import { mergeStaticChildren } from './merge-utils.js';
 
 const geoBox = new THREE.BoxGeometry(1, 1, 1);
 const geoSphere = new THREE.SphereGeometry(0.5, 8, 6);
@@ -87,21 +89,28 @@ const CAR_PROFILES = {
   },
 };
 
-const CAR_PAINT = [0x1b2233, 0x3a1222, 0x12262a, 0x2a1e3a, 0x3b3b46, 0x142c44, 0x33261a, 0x4a3a12, 0x0e3a34, 0x421a3a];
-const paintMats = CAR_PAINT.map(
-  (c) =>
-    new THREE.MeshStandardMaterial({
+const CAR_PAINT = [0x4a5f80, 0x8a3a4a, 0x3a7078, 0x6a5488, 0x7a7a88, 0x3a6488, 0x7a604a, 0xa08a3a, 0x3a7a70, 0x8a4a78];
+let paintMats = null;
+let taxiMats = null;
+function getCarPaint() {
+  if (paintMats) return { paintMats, taxiMats };
+  const m = pbr.metal;
+  const mk = (c, envI = 1.9) => {
+    const mat = new THREE.MeshStandardMaterial({
       color: c,
-      metalness: 0.72,
-      roughness: 0.3,
-      envMapIntensity: 1.4,
-    })
-);
-const taxiMats = [
-  new THREE.MeshStandardMaterial({ color: 0xe8b21a, metalness: 0.6, roughness: 0.32, envMapIntensity: 1.4 }),
-  new THREE.MeshStandardMaterial({ color: 0x1a6a3a, metalness: 0.6, roughness: 0.32, envMapIntensity: 1.4 }),
-  new THREE.MeshStandardMaterial({ color: 0x101216, metalness: 0.65, roughness: 0.3, envMapIntensity: 1.4 }),
-];
+      normalMap: m ? m.nor : null,
+      roughnessMap: m ? m.rough : null,
+      metalness: 0.8,
+      roughness: 0.36,
+      envMapIntensity: envI,
+    });
+    if (m && m.nor) mat.normalScale.set(0.32, 0.32);
+    return mat;
+  };
+  paintMats = CAR_PAINT.map((c) => mk(c));
+  taxiMats = [mk(0xe8b21a, 1.6), mk(0x2a8a4a, 1.6), mk(0x30343a, 1.6)];
+  return { paintMats, taxiMats };
+}
 const carGlassMat = new THREE.MeshStandardMaterial({ color: 0x081522, metalness: 1, roughness: 0.06, envMapIntensity: 1.9 });
 const tireMat = new THREE.MeshStandardMaterial({ color: 0x040406, roughness: 0.9 });
 const trimMat = new THREE.MeshStandardMaterial({ color: 0x070a12, metalness: 0.7, roughness: 0.4 });
@@ -117,6 +126,7 @@ const crateMats = [0x6a4a2a, 0x4a3a5a, 0x2a5a4a, 0x7a3a3a].map(
 function makeTrafficCar(rng) {
   const g = new THREE.Group();
   const wheels = [];
+  const { paintMats, taxiMats } = getCarPaint();
   const roll = rng();
   const kind = roll < 0.34 ? 'sedan' : roll < 0.56 ? 'coupe' : roll < 0.78 ? 'van' : roll < 0.9 ? 'truck' : 'taxi';
   const profile = kind === 'taxi' ? CAR_PROFILES.sedan : CAR_PROFILES[kind];
@@ -147,9 +157,8 @@ function makeTrafficCar(rng) {
   for (const sx of [-profile.halfW, profile.halfW]) {
     for (const wz of profile.wheelZ) {
       const w = new THREE.Mesh(geoTire, tireMat);
-      const hub = new THREE.Mesh(geoHub, hubMat);
-      w.add(hub);
       w.position.set(sx, 0.34, wz);
+      w.userData.noMerge = true;
       g.add(w);
       wheels.push(w);
     }
@@ -168,6 +177,10 @@ function makeTrafficCar(rng) {
     const accent = [0x00f0ff, 0xff2a6d, 0xffb000, 0x39ff88][Math.floor(rng() * 4)];
     add(g, neonMat(accent, 1.9, 'tcaraccent'), 0, profile.topY + 0.02, -0.4, 0.5, 0.05, 0.24);
   }
+  mergeStaticChildren(g, null);
+  g.traverse((o) => {
+    if (o.isMesh && o.material && (o.material.isMeshStandardMaterial || o.material.isMeshPhysicalMaterial)) o.castShadow = true;
+  });
   return { group: g, wheels, prefix: kind };
 }
 
@@ -198,15 +211,26 @@ function getMat(cache, key, make) {
   return m;
 }
 
-function makePedestrian(rng) {
+function makePedestrian(rng, opts = {}) {
   const root = new THREE.Group();
   const inner = new THREE.Group();
   root.add(inner);
 
   const jacket = jackets[Math.floor(rng() * jackets.length)];
-  const jacketMat = getMat(jacketMats, jacket, () =>
-    new THREE.MeshStandardMaterial({ color: jacket, roughness: 0.55, metalness: 0.25, emissive: jacket, emissiveIntensity: 0.17 })
-  );
+  const jacketMat = getMat(jacketMats, jacket, () => {
+    const fab = pbr.fabric;
+    const mat = new THREE.MeshStandardMaterial({
+      color: jacket,
+      normalMap: fab ? fab.nor : null,
+      roughnessMap: fab ? fab.rough : null,
+      roughness: 0.82,
+      metalness: 0.12,
+      emissive: jacket,
+      emissiveIntensity: 0.15,
+    });
+    if (fab && fab.nor) mat.normalScale.set(0.5, 0.5);
+    return mat;
+  });
   const skin = skins[Math.floor(rng() * skins.length)];
   const skinMat = getMat(skinMats, skin, () => new THREE.MeshStandardMaterial({ color: skin, roughness: 0.7 }));
   const hair = hairs[Math.floor(rng() * hairs.length)];
@@ -224,13 +248,15 @@ function makePedestrian(rng) {
   const legL = new THREE.Group();
   legL.position.set(-0.11, 0.64, 0);
   box(legL, legsMat, 0, -0.31, 0, 0.15, 0.62, 0.17);
-  box(legL, shoeMat, 0, -0.59, 0.04, 0.17, 0.1, 0.26);
+  box(legL, legsMat, 0, -0.59, 0.04, 0.17, 0.1, 0.26);
   inner.add(legL);
   const legR = new THREE.Group();
   legR.position.set(0.11, 0.64, 0);
   box(legR, legsMat, 0, -0.31, 0, 0.15, 0.62, 0.17);
-  box(legR, shoeMat, 0, -0.59, 0.04, 0.17, 0.1, 0.26);
+  box(legR, legsMat, 0, -0.59, 0.04, 0.17, 0.1, 0.26);
   inner.add(legR);
+  mergeStaticChildren(legL, null);
+  mergeStaticChildren(legR, null);
 
   box(inner, jacketMat, 0, 0.94, 0, 0.46, 0.62, 0.26);
   box(inner, jacketTrim, 0, 1.06, 0.135, 0.42, 0.05, 0.02);
@@ -271,7 +297,7 @@ function makePedestrian(rng) {
     box(inner, visorMat, 0, 1.41, 0.128, 0.26, 0.045, 0.03);
   }
 
-  const hasUmbrella = rng() < 0.45;
+  const hasUmbrella = opts.umbrella !== false && rng() < 0.45;
   if (hasUmbrella) {
     const uc = umbrellaColors[Math.floor(rng() * umbrellaColors.length)];
     const umbrellaMat = getMat(umbrellaMats, uc, () =>
@@ -308,6 +334,7 @@ function makePedestrian(rng) {
   }
 
   inner.scale.setScalar(0.92 + rng() * 0.16);
+  mergeStaticChildren(inner, null);
   return { root, inner, legL, legR, armL, armR, hasUmbrella, phase: rng() * 10, freq: 5 + rng() * 2.5 };
 }
 
@@ -356,8 +383,8 @@ export class Traffic {
     this.cars = [];
     this.peds = [];
     this.flyingPeds = [];
-    this.carCount = 28;
-    this.pedCount = 76;
+    this.carCount = 32;
+    this.pedCount = 88;
     for (let i = 0; i < this.carCount; i++) {
       const built = makeTrafficCar(Math.random);
       scene.add(built.group);
@@ -386,6 +413,16 @@ export class Traffic {
         dir: 1,
         speed: 1.5,
       });
+    }
+    this.vendors = new Map();
+    this.visitors = [];
+    this.storeTimer = 0;
+    this.city = null;
+    for (let i = 0; i < 12; i++) {
+      const ped = makePedestrian(Math.random, { umbrella: false });
+      ped.root.visible = false;
+      scene.add(ped.root);
+      this.visitors.push({ ped, pos: new THREE.Vector3(), target: null, state: 'idle', timer: 0, tx: 0, tz: 0, speed: 1.4 });
     }
     this.initialized = false;
   }
@@ -739,6 +776,8 @@ export class Traffic {
       }
     }
 
+    this.updateCrowd(dt, player, time);
+
     for (let i = this.flyingPeds.length - 1; i >= 0; i--) {
       const f = this.flyingPeds[i];
       f.vy -= 20 * dt;
@@ -766,6 +805,125 @@ export class Traffic {
         f.ped.inner.position.set(0, 0, 0);
         this.spawnPed(f.ped, player.pos);
         this.flyingPeds.splice(i, 1);
+      }
+    }
+  }
+
+  updateCrowd(dt, player, time) {
+    const city = this.city;
+    if (!city || !city.storeSpotsNear) return;
+    this.storeTimer -= dt;
+    if (this.storeTimer <= 0) {
+      this.storeTimer = 0.5;
+      const spots = city.storeSpotsNear(player.pos, 100);
+      this.spots = spots;
+      for (const spot of spots) {
+        if (this.vendors.has(spot.key) || this.vendors.size >= 16) continue;
+        const ped = makePedestrian(Math.random, { umbrella: false });
+        ped.root.position.set(spot.vendorX, spot.vendorY || 0.25, spot.vendorZ);
+        ped.root.rotation.y = Math.atan2(spot.faceX, spot.faceZ);
+        this.scene.add(ped.root);
+        this.vendors.set(spot.key, { ped, spot, phase: Math.random() * 10, kind: spot.type });
+      }
+      for (const [key, v] of this.vendors) {
+        let found = false;
+        for (const sp of spots) {
+          if (sp.key === key) {
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          this.scene.remove(v.ped.root);
+          this.vendors.delete(key);
+        }
+      }
+      const localSpots = [];
+      for (const sp of spots) {
+        if (Math.hypot(sp.frontX - player.pos.x, sp.frontZ - player.pos.z) < 62) localSpots.push(sp);
+      }
+      const pickList = localSpots.length ? localSpots : spots;
+      for (const vis of this.visitors) {
+        if (!vis.target && pickList.length) {
+          const sp = pickList[Math.floor(Math.random() * pickList.length)];
+          const lateral = (Math.random() * 2 - 1) * 12;
+          const dist = 12 + Math.random() * 10;
+          vis.pos.set(sp.frontX + sp.faceX * dist - sp.faceZ * lateral, 0.25, sp.frontZ + sp.faceZ * dist + sp.faceX * lateral);
+          vis.target = sp;
+          vis.state = 'toStore';
+          vis.tx = sp.frontX;
+          vis.tz = sp.frontZ;
+          vis.speed = 1.15 + Math.random() * 0.9;
+          vis.ped.root.visible = true;
+          vis.ped.root.position.copy(vis.pos);
+        }
+      }
+    }
+    for (const v of this.vendors.values()) {
+      const ped = v.ped;
+      const step = time * 3.0 + v.phase;
+      if (v.kind === 'ramen' || v.kind === 'takoyaki') {
+        ped.armL.rotation.x = -1.0 + Math.sin(step * 1.7) * 0.4;
+        ped.armR.rotation.x = -0.9 + Math.sin(step * 1.7 + 1.3) * 0.34;
+      } else if (v.kind === 'sushi' || v.kind === 'konbini' || v.kind === 'tech') {
+        ped.armL.rotation.x = -0.6 + Math.sin(step * 1.1) * 0.5;
+        ped.armR.rotation.x = -0.25 + Math.sin(step * 0.7) * 0.18;
+        ped.inner.rotation.y = Math.sin(step * 0.45) * 0.22;
+      } else {
+        ped.armL.rotation.x = -0.4 + Math.sin(step) * 0.25;
+        ped.armR.rotation.x = -0.7 + Math.sin(step * 2.1) * 0.42;
+      }
+      ped.inner.position.y = Math.abs(Math.sin(step * 0.8)) * 0.028;
+    }
+    for (const vis of this.visitors) {
+      if (!vis.target) continue;
+      const ped = vis.ped;
+      if (vis.state === 'toStore' || vis.state === 'leaving') {
+        const dx = vis.tx - vis.pos.x;
+        const dz = vis.tz - vis.pos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 0.25) {
+          if (vis.state === 'toStore') {
+            vis.state = 'buying';
+            vis.timer = 2.2 + Math.random() * 3.4;
+            ped.root.rotation.y = Math.atan2(vis.target.faceX, vis.target.faceZ);
+          } else {
+            vis.target = null;
+            ped.root.visible = false;
+          }
+        } else {
+          const ux = dx / dist;
+          const uz = dz / dist;
+          vis.pos.x += ux * vis.speed * dt;
+          vis.pos.z += uz * vis.speed * dt;
+          ped.root.position.set(vis.pos.x, 0.25, vis.pos.z);
+          ped.root.rotation.y = Math.atan2(ux, uz);
+          const sw = Math.sin(time * ped.freq + ped.phase);
+          ped.inner.position.y = Math.abs(sw) * 0.05;
+          ped.inner.rotation.x = 0.05;
+          ped.legL.rotation.x = sw * 0.62;
+          ped.legR.rotation.x = -sw * 0.62;
+          ped.armL.rotation.x = -sw * 0.5;
+          ped.armR.rotation.x = sw * 0.5;
+        }
+      } else if (vis.state === 'buying') {
+        vis.timer -= dt;
+        const sw = Math.sin(time * 2.2 + ped.phase);
+        ped.armR.rotation.x = -0.9 + sw * 0.28;
+        ped.armL.rotation.x = -0.2;
+        ped.inner.position.y = 0;
+        if (vis.timer <= 0) {
+          let ax = vis.target.frontX - player.pos.x;
+          let az = vis.target.frontZ - player.pos.z;
+          const al = Math.hypot(ax, az) || 1;
+          ax /= al;
+          az /= al;
+          const lat = (Math.random() * 2 - 1) * 8;
+          const d = 14 + Math.random() * 9;
+          vis.tx = vis.target.frontX + ax * d - az * lat;
+          vis.tz = vis.target.frontZ + az * d + ax * lat;
+          vis.state = 'leaving';
+        }
       }
     }
   }
